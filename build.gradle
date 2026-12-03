@@ -1,0 +1,18 @@
+plugins {
+	id 'net.fabricmc.fabric-loom' version "${loom_version}" apply false
+	id 'net.fabricmc.fabric-loom-remap' version "${loom_version}" apply false
+}
+
+tasks.register('buildAll', Copy) {
+	group = 'build'
+	description = 'Builds all Minecraft version subprojects and copies release JARs to build/releases/'
+	into layout.buildDirectory.dir('releases')
+
+	subprojects.findAll { it.path.startsWith(':versions:') }.each { sp ->
+		dependsOn("${sp.path}:build")
+		from(sp.layout.buildDirectory.dir('libs')) {
+			include '*.jar'
+			exclude '*-dev.jar', '*-sources.jar'
+		}
+	}
+}

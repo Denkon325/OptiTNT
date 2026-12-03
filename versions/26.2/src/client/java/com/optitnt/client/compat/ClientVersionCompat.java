@@ -1,0 +1,50 @@
+package com.optitnt.client.compat;
+
+import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.math.Axis;
+import com.optitnt.client.FakeTntRenderer;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.util.LightCoordsUtil;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Vector3fc;
+
+/**
+ * Client-side version adapter for Minecraft 26.2.
+ */
+public final class ClientVersionCompat {
+	private ClientVersionCompat() {
+	}
+
+	public static Vec3 getCameraPosition(Minecraft mc) {
+		return mc.gameRenderer.mainCamera().position();
+	}
+
+	public static double dotCameraForward(Minecraft mc, double dx, double dy, double dz) {
+		Vector3fc f = mc.gameRenderer.mainCamera().forwardVector();
+		return dx * f.x() + dy * f.y() + dz * f.z();
+	}
+
+	public static void setScreen(Minecraft mc, Screen screen) {
+		if (mc != null) {
+			mc.gui.setScreen(screen);
+		}
+	}
+
+	public static int getPackedBlockLight(ClientLevel level, BlockPos pos, boolean isLit) {
+		return isLit ? LightCoordsUtil.FULL_BRIGHT : LightCoordsUtil.getLightCoords(level, pos);
+	}
+
+	public static void rotateY(PoseStack poseStack, float degrees) {
+		poseStack.mulPose(Axis.YP.rotationDegrees(degrees));
+	}
+
+	public static void onClientInit() {
+	}
+
+	public static void invalidateRendererCache() {
+		FakeTntRenderer.invalidateModelCache();
+	}
+}

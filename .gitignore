@@ -1,0 +1,25 @@
+# Gradle / build outputs
+.gradle/
+build/
+out/
+
+# Minecraft runtime directories (saves, logs, test mods)
+run/
+
+# IDE & OS files
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
+
+# Logs & crash dumps
+*.log
+*.hprof
+
+# Local scratch notes & loose media
+/MINECRAFT_DEV_NOTES.md
+/icon.png
+/icon_colors.png
+/Mod_on.jpg
+/Mod_off.jpg

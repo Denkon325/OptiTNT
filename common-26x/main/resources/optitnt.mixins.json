@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "package": "com.optitnt.mixin",
+  "plugin": "com.optitnt.mixin.OptiTntMixinPlugin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": [
+    "ServerExplosionMixin",
+    "TntBlockMixin",
+    "PrimedTntMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

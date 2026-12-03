@@ -1,0 +1,39 @@
+{
+  "schemaVersion": 1,
+  "id": "optitnt",
+  "version": "${version}",
+  "name": "OptiTNT",
+  "description": "Optimizes large TNT explosions while keeping vanilla chain reactions and redstone contraptions working.",
+  "authors": [
+    "Denkon"
+  ],
+  "contact": {
+    "homepage": "https://modrinth.com/mod/optitnt"
+  },
+  "license": "MIT",
+  "icon": "assets/optitnt/icon.png",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "com.optitnt.OptiTntMod"
+    ],
+    "client": [
+      "com.optitnt.client.OptiTntClientMod"
+    ],
+    "modmenu": [
+      "com.optitnt.client.compat.OptiTntModMenuIntegration"
+    ]
+  },
+  "mixins": [
+    "optitnt.mixins.json"
+  ],
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~1.21.1",
+    "java": ">=21",
+    "fabric-api": "*"
+  },
+  "suggests": {
+    "modmenu": "*"
+  }
+}

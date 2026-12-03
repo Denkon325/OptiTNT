@@ -1,0 +1,17 @@
+pluginManagement {
+	repositories {
+		maven {
+			name = 'Fabric'
+			url = 'https://maven.fabricmc.net/'
+		}
+		mavenCentral()
+		gradlePluginPortal()
+	}
+}
+
+rootProject.name = 'optitnt'
+
+include 'versions:26.3'
+include 'versions:26.2'
+include 'versions:26.1'
+include 'versions:1.21.1'
