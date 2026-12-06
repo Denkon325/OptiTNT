@@ -9,12 +9,12 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 
+import java.util.Arrays;
+
 /**
  * Early Pre-Scan Radar:
- * The moment a single TNT is ignited, performs an ultra-fast bounded scan directly against
- * LevelChunkSections (zero BlockPos allocations) to detect whether a large TNT deposit is nearby.
- * If detected, arms OptiTNT mass mode BEFORE the very first detonation occurs, eliminating even
- * the initial vanilla PrimedTnt lag spike.
+ * When a TNT block is ignited, scans nearby LevelChunkSections directly to detect large
+ * TNT deposits and arm OptiTNT mass mode before the first detonation occurs.
  */
 public final class TntClusterRadar {
 	private static final int MAX_VISITED_BLOCKS = 4096;
@@ -55,9 +55,8 @@ public final class TntClusterRadar {
 		int minY = VersionCompat.getMinY(level);
 		int maxY = VersionCompat.getMaxY(level);
 
-		// Contraption awareness: redstone-powered TNT, dispensers, and water launchers stay in 100% pure
-		// Tier-0 Optimized Vanilla up to cfg.redstoneContraptionLimit (default 256 TNTs), while giant
-		// 500–1,000,000 TNT monoliths lit by redstone STILL trigger OptiTNT mass mode immediately!
+		// Keep redstone/dispenser/water contraptions in vanilla up to redstoneContraptionLimit;
+		// larger TNT deposits still arm mass mode immediately.
 		if (cfg.preserveRedstoneContraptions
 				&& (redstoneIgnited || isNearWaterOrRedstoneContraption(level, ox, oy, oz, minY, maxY))) {
 			VirtualTntManager.get(level).markContraptionWindow(140);
@@ -119,7 +118,7 @@ public final class TntClusterRadar {
 		buf.ensureVisited(totalCells);
 		int stamp = ++buf.visitStamp;
 		if (stamp == 0) {
-			java.util.Arrays.fill(buf.visited, 0);
+			Arrays.fill(buf.visited, 0);
 			stamp = ++buf.visitStamp;
 		}
 

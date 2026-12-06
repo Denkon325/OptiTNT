@@ -10,6 +10,8 @@ import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.Arrays;
+
 /**
  * Client-side explosion particle manager with adaptive load limiting.
  * Tracks estimated active TNT particles, total engine particle count, client FPS,
@@ -27,7 +29,6 @@ public final class SmartParticleManager {
 	}
 
 	public static void tickClient() {
-		// Advance rolling lifetime window
 		historyCursor = (historyCursor + 1) % LIFETIME_WINDOW_TICKS;
 		estimatedActiveTntParticles -= SPAWNED_HISTORY[historyCursor];
 		if (estimatedActiveTntParticles < 0) {
@@ -36,13 +37,12 @@ public final class SmartParticleManager {
 		SPAWNED_HISTORY[historyCursor] = 0;
 		spawnedThisTick = 0;
 
-		// Update adaptive scale smoothly every tick
 		float targetScale = computeTargetBudgetScale();
 		smoothedBudgetScale += (targetScale - smoothedBudgetScale) * 0.25F;
 	}
 
 	public static void clear() {
-		java.util.Arrays.fill(SPAWNED_HISTORY, 0);
+		Arrays.fill(SPAWNED_HISTORY, 0);
 		historyCursor = 0;
 		estimatedActiveTntParticles = 0;
 		spawnedThisTick = 0;
@@ -296,13 +296,5 @@ public final class SmartParticleManager {
 			}
 		}
 		return val;
-	}
-
-	public static int getEstimatedActiveTntParticles() {
-		return estimatedActiveTntParticles;
-	}
-
-	public static float getSmoothedBudgetScale() {
-		return smoothedBudgetScale;
 	}
 }

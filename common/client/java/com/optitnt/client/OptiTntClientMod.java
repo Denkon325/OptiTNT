@@ -14,15 +14,12 @@ public class OptiTntClientMod implements ClientModInitializer {
 	public void onInitializeClient() {
 		ClientVersionCompat.onClientInit();
 
-		// Receive compact virtual TNT visual samples from server
 		ClientPlayNetworking.registerGlobalReceiver(FakeTntSyncPayload.TYPE, (payload, context) ->
 				context.client().execute(() -> FakeTntClientState.applySync(payload)));
 
-		// Receive compact explosion burst batches for smart adaptive client-side particles
 		ClientPlayNetworking.registerGlobalReceiver(ExplosionEffectsPayload.TYPE, (payload, context) ->
 				context.client().execute(() -> SmartParticleManager.handleExplosionEffects(payload)));
 
-		// Step client-side visual prediction & smart particle governor every tick
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			if (client.level != null && !client.isPaused()) {
 				SmartParticleManager.tickClient();
@@ -30,7 +27,6 @@ public class OptiTntClientMod implements ClientModInitializer {
 			}
 		});
 
-		// Reset client state on disconnect / world switch
 		ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
 			FakeTntClientState.clear();
 			SmartParticleManager.clear();

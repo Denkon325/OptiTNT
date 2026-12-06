@@ -8,6 +8,7 @@ import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
 import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.ExplosionDamageCalculator;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
@@ -19,14 +20,8 @@ import java.util.List;
 import java.util.Optional;
 
 /**
- * Tier 0 Optimizer: Accelerates vanilla ServerExplosion.calculateExplodedPositions() by 3-5x
- * while keeping 100% vanilla-identical block destruction results.
- *
- * Techniques:
- * 1. Precomputed unit ray direction table (eliminates 1352 Math.sqrt calls per explosion).
- * 2. Local 3D flat cache around blast origin (each block's resistance & BlockState is queried
- *    from chunks at most once instead of 10-30 times across overlapping rays).
- * 3. Direct LevelChunkSection lookups + BitSet deduplication (zero HashSet<BlockPos> churn).
+ * Tier 0 Optimizer: Accelerates vanilla ServerExplosion.calculateExplodedPositions()
+ * using precomputed ray directions, a local 3D resistance cache, and direct chunk section reads.
  */
 public final class VanillaExplosionOptimizer {
 	private static final int GRID_SIZE = 16;
@@ -171,10 +166,10 @@ public final class VanillaExplosionOptimizer {
 								if (secIdx >= 0 && secIdx < sections.length) {
 									LevelChunkSection sec = sections[secIdx];
 									state = sec.hasOnlyAir()
-											? net.minecraft.world.level.block.Blocks.AIR.defaultBlockState()
+											? Blocks.AIR.defaultBlockState()
 											: sec.getBlockState(bx & 15, by & 15, bz & 15);
 								} else {
-									state = net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
+									state = Blocks.AIR.defaultBlockState();
 								}
 							} else {
 								mutablePos.set(bx, by, bz);

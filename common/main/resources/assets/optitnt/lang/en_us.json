@@ -77,7 +77,6 @@
   "optitnt.config.drop_mode": "Block Drops",
   "optitnt.config.drop_mode.tip": "Controls item drops during mass explosions.",
   "optitnt.config.drop_mode.limited": "Limited",
-  "optitnt.config.drop_mode.reduced": "Reduced",
   "optitnt.config.drop_mode.none": "None",
   "optitnt.config.drop_chance": "Block Drop Chance",
   "optitnt.config.drop_chance.tip": "Share of destroyed blocks dropped as items.",

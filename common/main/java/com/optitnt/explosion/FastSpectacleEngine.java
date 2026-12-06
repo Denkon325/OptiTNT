@@ -1,18 +1,14 @@
 package com.optitnt.explosion;
 
-import com.optitnt.OptiTntMod;
 import com.optitnt.compat.VersionCompat;
 import com.optitnt.config.OptiTntConfig;
-import com.optitnt.network.ExplosionEffectsPayload;
 import com.optitnt.tnt.VirtualTntManager;
 import it.unimi.dsi.fastutil.longs.Long2IntMap;
 import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
-import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
-import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -34,8 +30,8 @@ import net.minecraft.world.phys.Vec3;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumSet;
 import java.util.List;
-import java.util.Map;
 import java.util.function.Predicate;
 
 /**
@@ -47,7 +43,7 @@ import java.util.function.Predicate;
 public final class FastSpectacleEngine {
 	private static final BlockState AIR = Blocks.AIR.defaultBlockState();
 
-	// 6 faces x 16x16 angular shadow cubemap (6 KB total — fits entirely in L1 CPU cache!)
+	// 6 faces x 16x16 angular shadow cubemap (6 KB total)
 	private static final int CM_RES = 16;
 	private static final int CM_HALF = CM_RES / 2;
 	private static final int CM_MAX = CM_RES - 1;
@@ -73,9 +69,9 @@ public final class FastSpectacleEngine {
 	private final VersionCompat.ExplosionHandle spectacleExplosion;
 	private int moddedTntTriggeredThisBatch = 0;
 
-	// Reusable scratch collections (zero per-tick allocation churn)
-	private final Long2ObjectOpenHashMap<MegaBlast> clusterGrid = new Long2ObjectOpenHashMap<>(256);
-	private final List<MegaBlast> activeBlasts = new ArrayList<>(256);
+	// Reusable scratch collections
+	private final Long2ObjectOpenHashMap<MassExplosionEngine.BlastCluster> clusterGrid = new Long2ObjectOpenHashMap<>(256);
+	private final List<MassExplosionEngine.BlastCluster> activeBlasts = new ArrayList<>(256);
 	private final Long2ObjectOpenHashMap<LevelChunk> chunkCache = new Long2ObjectOpenHashMap<>(128);
 	private final LongOpenHashSet touchedChunks = new LongOpenHashSet(128);
 	private final Long2IntOpenHashMap macroTntCells = new Long2IntOpenHashMap(512);
@@ -105,7 +101,7 @@ public final class FastSpectacleEngine {
 		macroTntCells.clear();
 		moddedTntTriggeredThisBatch = 0;
 
-		// 1. Aggressive Macro-Cluster Merging for massive spectacle waves
+		// 1. Macro-cluster merging for large detonation waves
 		double cellSize = Math.max(cfg.dedupClusterSize, 2.5);
 		if (count > 2000) {
 			cellSize = Math.max(cellSize, 10.0);
@@ -125,11 +121,11 @@ public final class FastSpectacleEngine {
 			int gx = Mth.floor(x * invCell);
 			int gy = Mth.floor(y * invCell);
 			int gz = Mth.floor(z * invCell);
-			long key = packGridKey(gx, gy, gz);
+			long key = MassExplosionEngine.packGridKey(gx, gy, gz);
 
-			MegaBlast blast = clusterGrid.get(key);
+			MassExplosionEngine.BlastCluster blast = clusterGrid.get(key);
 			if (blast == null) {
-				blast = new MegaBlast(x, y, z, p);
+				blast = new MassExplosionEngine.BlastCluster(x, y, z, p);
 				clusterGrid.put(key, blast);
 				activeBlasts.add(blast);
 			} else {
@@ -139,14 +135,13 @@ public final class FastSpectacleEngine {
 
 		int blastCount = activeBlasts.size();
 		for (int i = 0; i < blastCount; i++) {
-			activeBlasts.get(i).finalizeBlast();
+			activeBlasts.get(i).finalizeFastCluster();
 		}
 
-		// Uniform 360-degree Fisher-Yates shuffle so waves expand smoothly in every direction
 		RandomSource random = level.getRandom();
 		for (int i = blastCount - 1; i > 0; i--) {
 			int j = random.nextInt(i + 1);
-			MegaBlast tmp = activeBlasts.get(i);
+			MassExplosionEngine.BlastCluster tmp = activeBlasts.get(i);
 			activeBlasts.set(i, activeBlasts.get(j));
 			activeBlasts.set(j, tmp);
 		}
@@ -154,7 +149,7 @@ public final class FastSpectacleEngine {
 		ServerChunkCache chunkSource = level.getChunkSource();
 		LevelLightEngine lightEngine = chunkSource.getLightEngine();
 		BlockPos.MutableBlockPos mutablePos = new BlockPos.MutableBlockPos();
-		int minY = VersionCompat.getMinY(level) + 1; // never touch bottom bedrock layer
+		int minY = VersionCompat.getMinY(level) + 1; // keep bottom bedrock layer intact
 		int maxY = VersionCompat.getMaxY(level) - 1;
 
 		int totalDestroyed = 0;
@@ -166,22 +161,21 @@ public final class FastSpectacleEngine {
 
 		for (int bi = 0; bi < blastCount; bi++) {
 			if (bi >= 4 && (bi & 3) == 0 && System.nanoTime() >= deadlineNanos) {
-				// Zero-loss deferral (with FLAG_DEFERRED so no ghost TNTs ever render!)
 				for (int rem = bi; rem < blastCount; rem++) {
-					MegaBlast d = activeBlasts.get(rem);
-					virtualTnt.requeueDeferredCluster(d.x, d.y - 0.0625, d.z, d.effectiveRadius);
+					MassExplosionEngine.BlastCluster d = activeBlasts.get(rem);
+					virtualTnt.requeueDeferredCluster(d.x, d.y - 0.0625, d.z, d.effectivePower);
 				}
 				break;
 			}
 
-			MegaBlast b = activeBlasts.get(bi);
+			MassExplosionEngine.BlastCluster b = activeBlasts.get(bi);
 			solvedBlasts++;
 			solvedRaw += b.mergedCount;
 
 			double cx = b.x;
 			double cy = b.y;
 			double cz = b.z;
-			float r = b.effectiveRadius;
+			float r = b.effectivePower;
 
 			if (cx < minAx) minAx = cx;
 			if (cy < minAy) minAy = cy;
@@ -196,17 +190,14 @@ public final class FastSpectacleEngine {
 					minY, maxY, virtualTnt, random
 			);
 
-			// Outward blast knockback to nearby flying Macro-TNTs
-			virtualTnt.applyBlastImpulse(cx, cy, cz, r * 1.8, Math.min(3.2, 1.0 + b.mergedCount * 0.15));
+			virtualTnt.applyBlastImpulse(cx, cy, cz, r * 1.8, b.knockbackMultiplier);
 		}
 
-		// Spawn compressed Macro-Charges from all boundary TNT blocks hit in 4x4x4 cells
 		if (!macroTntCells.isEmpty()) {
-			List<MegaBlast> solvedList = solvedBlasts == blastCount ? activeBlasts : activeBlasts.subList(0, solvedBlasts);
+			List<MassExplosionEngine.BlastCluster> solvedList = solvedBlasts == blastCount ? activeBlasts : activeBlasts.subList(0, solvedBlasts);
 			spawnCompressedMacroCharges(solvedList, virtualTnt, random);
 		}
 
-		// Update Heightmaps + ChunkSkyLightSources + queue ultra-compact Full-Chunk syncs!
 		if (!touchedChunks.isEmpty()) {
 			var it = touchedChunks.iterator();
 			while (it.hasNext()) {
@@ -215,8 +206,7 @@ public final class FastSpectacleEngine {
 				if (chunk == null) continue;
 
 				VersionCompat.markChunkUnsaved(chunk);
-				// Rebuild chunk heightmaps & skyLightSources cleanly once per chunk (not per block!)
-				Heightmap.primeHeightmaps(chunk, java.util.EnumSet.of(
+				Heightmap.primeHeightmaps(chunk, EnumSet.of(
 						Heightmap.Types.WORLD_SURFACE,
 						Heightmap.Types.OCEAN_FLOOR,
 						Heightmap.Types.MOTION_BLOCKING,
@@ -233,11 +223,11 @@ public final class FastSpectacleEngine {
 			}
 		}
 
-		// Entity knockback & spectacle audio/visuals
 		if (solvedBlasts > 0 && minAx <= maxAx) {
-			List<MegaBlast> solvedList = solvedBlasts == blastCount ? activeBlasts : activeBlasts.subList(0, solvedBlasts);
+			List<MassExplosionEngine.BlastCluster> solvedList = solvedBlasts == blastCount ? activeBlasts : activeBlasts.subList(0, solvedBlasts);
 			applySpectacleEntityPush(solvedList, minAx, minAy, minAz, maxAx, maxAy, maxAz);
-			emitSpectacleAudioVisuals(solvedList, cfg);
+			MassExplosionEngine.emitExplosionAudioVisuals(
+					level, solvedList, cfg, 0.85F, 0.25F, 4.5F, 0.8F, 8.0F, 16, true);
 		}
 
 		return new MassExplosionEngine.DetonationStats(solvedRaw, solvedBlasts, totalDestroyed);
@@ -425,19 +415,14 @@ public final class FastSpectacleEngine {
 								section.setBlockState(lx, ly, lz, AIR, false);
 								secDestroyed++;
 
-								// Accumulate hit TNT into 4x4x4 volumetric macro-cells (64 blocks -> 1 Macro-Charge!)
 								if (sectionHasTnt && state.is(Blocks.TNT)) {
 									long cellKey = BlockPos.asLong(wx >> 2, wy >> 2, wz >> 2);
 									macroTntCells.addTo(cellKey, 1);
 								} else if (sectionHasProtected && state.getBlock() instanceof TntBlock && moddedTntTriggeredThisBatch < 64) {
 									moddedTntTriggeredThisBatch++;
-									try {
-										spectacleExplosion.update(cx, cy, cz, radius);
-										VersionCompat.triggerModdedTntWasExploded(
-												state.getBlock(), level, new BlockPos(wx, wy, wz), spectacleExplosion.asExplosion());
-									} catch (Throwable t) {
-										OptiTntMod.LOGGER.debug("Modded TntBlock.wasExploded failed safely in FAST mode: {}", t.toString());
-									}
+									spectacleExplosion.update(cx, cy, cz, radius);
+									DirectChunkApplicator.tryTriggerModdedTnt(
+											state.getBlock(), level, wx, wy, wz, spectacleExplosion.asExplosion());
 								}
 							}
 						}
@@ -630,9 +615,7 @@ public final class FastSpectacleEngine {
 	}
 
 	/**
-	 * Wipes an entire 16x16x16 section (4,096 blocks) in ~0.015 ms.
-	 * If the section contains TNT (e.g. inside a 100x100x100 TNT monolith!), collapses all TNT blocks
-	 * into 4 outward-flying Mega-Charges carrying the full combined explosive energy!
+	 * Wipes an entire 16x16x16 section and collapses any TNT inside into outward-flying macro-charges.
 	 */
 	private int wipeWholeSectionFast(
 			LevelChunkSection section, boolean hasTnt,
@@ -672,7 +655,6 @@ public final class FastSpectacleEngine {
 
 		section.recalcBlockCounts();
 
-		// Collapse up to 4,096 TNT blocks in this wiped section into 4 roaring outward-flying Macro-Charges!
 		if (tntCount > 0) {
 			int charges = Math.min(4, Math.max(1, tntCount / 256));
 			int perCharge = Math.max(1, tntCount / charges);
@@ -700,11 +682,7 @@ public final class FastSpectacleEngine {
 		return 4096;
 	}
 
-	/**
-	 * Converts accumulated 4x4x4 boundary TNT cells into flying Macro-Charges so chain reactions
-	 * rip organically through 1,000,000 TNT monoliths without spawning 1,000,000 entities!
-	 */
-	private void spawnCompressedMacroCharges(List<MegaBlast> blasts, VirtualTntManager virtualTnt, RandomSource random) {
+	private void spawnCompressedMacroCharges(List<MassExplosionEngine.BlastCluster> blasts, VirtualTntManager virtualTnt, RandomSource random) {
 		int blastCount = blasts.size();
 		for (Long2IntMap.Entry entry : macroTntCells.long2IntEntrySet()) {
 			long cellKey = entry.getLongKey();
@@ -714,12 +692,11 @@ public final class FastSpectacleEngine {
 			double ty = (BlockPos.getY(cellKey) << 2) + 2.0;
 			double tz = (BlockPos.getZ(cellKey) << 2) + 2.0 + (random.nextDouble() - 0.5) * 2.0;
 
-			// Push outward from nearest blast center
 			double bestDistSq = Double.MAX_VALUE;
-			MegaBlast nearest = null;
+			MassExplosionEngine.BlastCluster nearest = null;
 			int stride = Math.max(1, blastCount / 16);
 			for (int i = 0; i < blastCount; i += stride) {
-				MegaBlast b = blasts.get(i);
+				MassExplosionEngine.BlastCluster b = blasts.get(i);
 				double dx = tx - b.x;
 				double dy = ty - b.y;
 				double dz = tz - b.z;
@@ -747,7 +724,7 @@ public final class FastSpectacleEngine {
 		}
 	}
 
-	private void applySpectacleEntityPush(List<MegaBlast> blasts,
+	private void applySpectacleEntityPush(List<MassExplosionEngine.BlastCluster> blasts,
 	                                      double minAx, double minAy, double minAz,
 	                                      double maxAx, double maxAy, double maxAz) {
 		spectacleExplosion.update(
@@ -773,8 +750,8 @@ public final class FastSpectacleEngine {
 			float maxDmg = 0;
 
 			for (int bi = 0; bi < blasts.size(); bi += step) {
-				MegaBlast b = blasts.get(bi);
-				double maxDist = b.effectiveRadius * 1.8;
+				MassExplosionEngine.BlastCluster b = blasts.get(bi);
+				double maxDist = b.effectivePower * 1.8;
 				double dx = ex - b.x;
 				double dy = ey - b.y;
 				double dz = ez - b.z;
@@ -789,7 +766,7 @@ public final class FastSpectacleEngine {
 			}
 
 			if (maxDmg > 0.0F) {
-				VersionCompat.hurtFromExplosion(entity, level, null, Math.min(maxDmg, 80.0F));
+				VersionCompat.hurtFromExplosion(entity, level, exp, Math.min(maxDmg, 80.0F));
 			}
 			double pSq = pushX * pushX + pushY * pushY + pushZ * pushZ;
 			if (pSq > 1.0E-4) {
@@ -812,65 +789,6 @@ public final class FastSpectacleEngine {
 		}
 	}
 
-	private void emitSpectacleAudioVisuals(List<MegaBlast> blasts, OptiTntConfig cfg) {
-		int count = blasts.size();
-		if (count == 0) return;
-
-		int soundBudget = Math.min(cfg.maxSoundsPerTick, count);
-		if (soundBudget > 0) {
-			int stride = Math.max(1, count / soundBudget);
-			for (int i = 0, sent = 0; i < count && sent < soundBudget; i += stride, sent++) {
-				MegaBlast b = blasts.get(i);
-				float pitch = (0.85F + (level.getRandom().nextFloat() - level.getRandom().nextFloat()) * 0.25F) * 0.7F;
-				float volume = Math.min(8.0F, 4.5F + (float) Math.log1p(b.mergedCount) * 0.8F);
-				VersionCompat.playExplosionSound(level, b.x, b.y, b.z, volume, pitch);
-			}
-		}
-
-		if (cfg.particleIntensity > 0.0F && cfg.maxExplosionParticlesPerTick > 0) {
-			List<ServerPlayer> players = level.players();
-			if (!players.isEmpty()) {
-				int maxPayload = Math.min(count, ExplosionEffectsPayload.MAX_CLUSTERS_PER_PACKET);
-				int stride = Math.max(1, count / maxPayload);
-				float[] px = new float[maxPayload];
-				float[] py = new float[maxPayload];
-				float[] pz = new float[maxPayload];
-				float[] pp = new float[maxPayload];
-				short[] pm = new short[maxPayload];
-
-				int out = 0;
-				for (int i = 0; i < count && out < maxPayload; i += stride) {
-					MegaBlast b = blasts.get(i);
-					px[out] = (float) b.x;
-					py[out] = (float) b.y;
-					pz[out] = (float) b.z;
-					pp[out] = b.effectiveRadius;
-					pm[out] = (short) Math.min(Short.MAX_VALUE, b.mergedCount);
-					out++;
-				}
-
-				ExplosionEffectsPayload payload = new ExplosionEffectsPayload(out, px, py, pz, pp, pm);
-				boolean anyVanillaClient = false;
-				for (int i = 0; i < players.size(); i++) {
-					ServerPlayer p = players.get(i);
-					if (ServerPlayNetworking.canSend(p, ExplosionEffectsPayload.TYPE)) {
-						ServerPlayNetworking.send(p, payload);
-					} else {
-						anyVanillaClient = true;
-					}
-				}
-				if (anyVanillaClient) {
-					for (int i = 0; i < Math.min(16, out); i++) {
-						level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, px[i], py[i] + 0.5, pz[i], 1, 1.0, 1.0, 1.0, 0.0);
-					}
-				}
-			}
-		}
-	}
-
-	/**
-	 * Checks whether the farthest corner of a 16x16x16 section lies within innerRSq of (cx, cy, cz).
-	 */
 	private static boolean isSectionFullyInside(int sx, int sy, int sz,
 	                                            double cx, double cy, double cz, double innerRSq) {
 		double dx = Math.max(Math.abs(cx - sx), Math.abs(cx - (sx + 16)));
@@ -879,54 +797,7 @@ public final class FastSpectacleEngine {
 		return (dx * dx + dy * dy + dz * dz) <= innerRSq;
 	}
 
-	/**
-	 * Ultra-fast deterministic 3D integer hash giving organic ±16% squared-radius noise for jagged crater walls.
-	 */
 	private static double hashNoiseFactor(int x, int y, int z) {
-		int h = (x * 374761393) ^ (y * 668265263) ^ (z * 2147483647);
-		h = (h ^ (h >>> 13)) * 1274126177;
-		h ^= (h >>> 16);
-		// Maps to [0.76, 1.24] squared factor (~0.87..1.11 linear radius)
-		return 0.76 + ((h & 255) * (0.48 / 255.0));
-	}
-
-	private static long packGridKey(int x, int y, int z) {
-		return ((long) (x & 0x1FFFFF) << 43) | ((long) (z & 0x1FFFFF) << 22) | ((long) (y & 0x3FFFFF));
-	}
-
-	private static final class MegaBlast {
-		double x, y, z;
-		float maxPower;
-		int mergedCount;
-		float effectiveRadius;
-
-		MegaBlast(double x, double y, double z, float power) {
-			this.x = x;
-			this.y = y;
-			this.z = z;
-			this.maxPower = power;
-			this.mergedCount = 1;
-		}
-
-		void merge(double ox, double oy, double oz, float power) {
-			this.x += ox;
-			this.y += oy;
-			this.z += oz;
-			if (power > this.maxPower) this.maxPower = power;
-			this.mergedCount++;
-		}
-
-		void finalizeBlast() {
-			if (mergedCount > 1) {
-				double inv = 1.0 / mergedCount;
-				x *= inv;
-				y *= inv;
-				z *= inv;
-				// Dramatic volumetric spectacle radius (capped at 22 blocks so craters look colossal!)
-				effectiveRadius = Math.min(22.0F, maxPower * (float) Math.pow(mergedCount, 0.25));
-			} else {
-				effectiveRadius = Math.min(22.0F, Math.max(4.5F, maxPower));
-			}
-		}
+		return 0.76 + MassExplosionEngine.hashUnitFloat(x, y, z) * 0.48;
 	}
 }

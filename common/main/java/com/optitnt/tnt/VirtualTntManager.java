@@ -26,10 +26,8 @@ import java.util.Map;
 
 /**
  * Per-ServerLevel Virtual TNT Manager (Structure-of-Arrays + Spatial Hash Grid):
- *
- * Simulates tens of thousands of ignited TNTs with vanilla-like flying arcs, gravity,
- * voxel collisions, and outward explosion knockback — at ~1% the CPU cost of vanilla PrimedTnt
- * entities and with zero per-TNT object allocations.
+ * Simulates ignited TNTs in flat primitive arrays with vanilla-like gravity,
+ * fluid flow, voxel collisions, and outward explosion knockback.
  */
 public final class VirtualTntManager {
 	private static final Map<ServerLevel, VirtualTntManager> MANAGERS = new IdentityHashMap<>();
@@ -168,7 +166,7 @@ public final class VirtualTntManager {
 	                            int fuseTicks, float blastPower) {
 		OptiTntConfig cfg = OptiTntConfig.get();
 		if (count >= cfg.maxVirtualTnt) {
-			// Safety cap: merge energy into an existing random slot rather than OOMing
+			// Safety cap to prevent unbounded memory growth
 			return;
 		}
 		ensureCapacity(count + 1);
@@ -186,8 +184,7 @@ public final class VirtualTntManager {
 	}
 
 	/**
-	 * Re-queues an explosion cluster that exceeded this tick's CPU deadline so it detonates on the very next tick.
-	 * Guarantees 100% conservation of explosions around the entire 360° shockwave perimeter.
+	 * Re-queues an explosion cluster that exceeded this tick's CPU deadline so it detonates on the next tick.
 	 */
 	public void requeueDeferredCluster(double px, double py, double pz, float blastPower) {
 		OptiTntConfig cfg = OptiTntConfig.get();
@@ -222,7 +219,6 @@ public final class VirtualTntManager {
 			contraptionWindowTicks--;
 		}
 
-		// Reset vanilla entity counter for the next tick's observation
 		activeVanillaTntCount = 0;
 
 		if (count > 0) {
@@ -234,15 +230,12 @@ public final class VirtualTntManager {
 				long budgetNanos = (long) (cfg.maxExplosionBudgetMs * 1_000_000.0);
 				long deadlineNanos = startNanos + budgetNanos;
 
-				// 1. Step physics + decrement fuse + harvest ready detonations
 				int detCount = stepPhysicsAndCollectDetonations();
 
-				// 2. Rebuild O(N) Spatial Hash Grid for remaining active virtual TNTs
 				if (detCount > 0 && count > 0) {
 					rebuildSpatialHashGrid();
 				}
 
-				// 3. Solve detonations using the configured mode (ACCURATE, ACCURATE_WAVEFRONT, or FAST)
 				if (detCount > 0) {
 					MassExplosionEngine.DetonationStats stats;
 					if ("FAST".equalsIgnoreCase(cfg.simulationMode)) {
@@ -266,10 +259,7 @@ public final class VirtualTntManager {
 			lastTickBlocksDestroyed = 0;
 		}
 
-		// 4. Drain paced chunk sync, crater border updates, and light checks
 		chunkApplicator.tickQueues();
-
-		// 5. Sync sampled fake TNT visuals to nearby players
 		syncVisualsToClients(cfg);
 
 		lastTickCpuMs = (System.nanoTime() - startNanos) / 1_000_000.0;
@@ -284,8 +274,6 @@ public final class VirtualTntManager {
 		int minY = VersionCompat.getMinY(level);
 		int maxY = VersionCompat.getMaxY(level);
 
-		// Harvest ALL ready TNTs (up to 65536/tick) into MassExplosionEngine so dynamic super-cluster
-		// batching merges huge waves into fast, explosive super-blasts immediately — no waiting traffic jam!
 		int maxDetonationsThisTick = Math.min(65536, count);
 		ensureDetonationBuffers(Math.max(512, maxDetonationsThisTick));
 
@@ -305,20 +293,7 @@ public final class VirtualTntManager {
 					detZ[detCount] = z[i];
 					detPower[detCount] = power[i];
 					detCount++;
-
-					// O(1) swap-remove
-					int last = --count;
-					if (i < last) {
-						x[i] = x[last];
-						y[i] = y[last];
-						z[i] = z[last];
-						vx[i] = vx[last];
-						vy[i] = vy[last];
-						vz[i] = vz[last];
-						fuse[i] = fuse[last];
-						power[i] = power[last];
-						flags[i] = flags[last];
-					}
+					swapRemove(i);
 					continue;
 				} else {
 					// Defer overflow by 1 tick so server never spikes
@@ -327,7 +302,6 @@ public final class VirtualTntManager {
 			}
 			fuse[i] = f;
 
-			// Vanilla gravity
 			double curVx = vx[i];
 			double curVy = vy[i] - VANILLA_GRAVITY;
 			double curVz = vz[i];
@@ -336,8 +310,7 @@ public final class VirtualTntManager {
 			double py = y[i];
 			double pz = z[i];
 
-			// Vanilla-faithful Water / Fluid Flow Pushing (zero cost on dry land via section.hasFluid() fast-path!)
-			// Ensures TNT cannons & water-ring player launchers smoothly funnel virtual TNTs into one point!
+			// Water / fluid flow pushing (skips dry sections via sectionHasFluid fast-path)
 			boolean inFluid = false;
 			int fbx = Mth.floor(px);
 			int fby = Mth.floor(py + 0.15);
@@ -371,20 +344,8 @@ public final class VirtualTntManager {
 			double ny = py + curVy;
 			double nz = pz + curVz;
 
-			// Void cleanup
 			if (ny < minY - 32) {
-				int last = --count;
-				if (i < last) {
-					x[i] = x[last];
-					y[i] = y[last];
-					z[i] = z[last];
-					vx[i] = vx[last];
-					vy[i] = vy[last];
-					vz[i] = vz[last];
-					fuse[i] = fuse[last];
-					power[i] = power[last];
-					flags[i] = flags[last];
-				}
+				swapRemove(i);
 				continue;
 			}
 
@@ -470,8 +431,8 @@ public final class VirtualTntManager {
 	}
 
 	/**
-	 * Checks whether the vanilla TNT horizontal footprint (half-width 0.45) touches a solid block at blockY.
-	 * Fast-paths the center block first (95% hit rate) before testing corners.
+	 * Checks whether the horizontal footprint (half-width 0.45) touches a solid block at blockY.
+	 * Fast-paths the center block first before testing corners.
 	 */
 	private boolean isSolidAtFootprint(ServerChunkCache chunkSource, double px, int by, double pz) {
 		int cx = Mth.floor(px);
@@ -579,13 +540,7 @@ public final class VirtualTntManager {
 	private void syncVisualsToClients(OptiTntConfig cfg) {
 		if (count == 0) {
 			if (lastSyncWasNonEmpty) {
-				FakeTntSyncPayload empty = FakeTntSyncPayload.empty();
-				for (ServerPlayer player : level.players()) {
-					if (ServerPlayNetworking.canSend(player, FakeTntSyncPayload.TYPE)) {
-						ServerPlayNetworking.send(player, empty);
-					}
-				}
-				lastSyncWasNonEmpty = false;
+				sendEmptyVisualSync();
 			}
 			return;
 		}
@@ -714,16 +669,37 @@ public final class VirtualTntManager {
 		detPower = new float[newCap];
 	}
 
+	private void swapRemove(int i) {
+		int last = --count;
+		if (i < last) {
+			x[i] = x[last];
+			y[i] = y[last];
+			z[i] = z[last];
+			vx[i] = vx[last];
+			vy[i] = vy[last];
+			vz[i] = vz[last];
+			fuse[i] = fuse[last];
+			power[i] = power[last];
+			flags[i] = flags[last];
+		}
+	}
+
+	private void sendEmptyVisualSync() {
+		FakeTntSyncPayload empty = FakeTntSyncPayload.empty();
+		for (ServerPlayer player : level.players()) {
+			if (ServerPlayNetworking.canSend(player, FakeTntSyncPayload.TYPE)) {
+				ServerPlayNetworking.send(player, empty);
+			}
+		}
+		lastSyncWasNonEmpty = false;
+	}
+
 	public DirectChunkApplicator getChunkApplicator() {
 		return chunkApplicator;
 	}
 
 	public int getVirtualTntCount() {
 		return count;
-	}
-
-	public int getMassModeArmedTicks() {
-		return massModeArmedTicks;
 	}
 
 	public double getLastTickCpuMs() {
@@ -752,12 +728,6 @@ public final class VirtualTntManager {
 		contraptionWindowTicks = 0;
 		activeVanillaTntCount = 0;
 		chunkApplicator.clear();
-		FakeTntSyncPayload empty = FakeTntSyncPayload.empty();
-		for (ServerPlayer player : level.players()) {
-			if (ServerPlayNetworking.canSend(player, FakeTntSyncPayload.TYPE)) {
-				ServerPlayNetworking.send(player, empty);
-			}
-		}
-		lastSyncWasNonEmpty = false;
+		sendEmptyVisualSync();
 	}
 }

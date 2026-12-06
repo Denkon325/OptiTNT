@@ -111,7 +111,7 @@ public enum OptiTntPreset {
 				cfg.maxVisualTntCount = 800;
 				cfg.visualSyncIntervalTicks = 1;
 				cfg.dedupClusterSize = 0.5;
-				cfg.massDropMode = "REDUCED";
+				cfg.massDropMode = "LIMITED";
 				cfg.massDropChance = 0.15f;
 				cfg.maxDropsPerSecond = 96;
 				cfg.maxSoundsPerTick = 6;
@@ -143,24 +143,30 @@ public enum OptiTntPreset {
 	}
 
 	private static boolean matches(OptiTntConfig a, OptiTntConfig b) {
-		return a.simulationMode.equals(b.simulationMode)
+		return a.enabled == b.enabled
+				&& a.simulationMode.equals(b.simulationMode)
 				&& a.optimizeVanillaExplosions == b.optimizeVanillaExplosions
 				&& a.radarEnabled == b.radarEnabled
 				&& a.radarRadius == b.radarRadius
 				&& a.radarThreshold == b.radarThreshold
 				&& a.entityThreshold == b.entityThreshold
+				&& a.maxVirtualTnt == b.maxVirtualTnt
 				&& Math.abs(a.maxExplosionBudgetMs - b.maxExplosionBudgetMs) < 0.05
 				&& a.maxSectionSyncsPerTick == b.maxSectionSyncsPerTick
 				&& a.maxVisualTntCount == b.maxVisualTntCount
+				&& a.visualSyncIntervalTicks == b.visualSyncIntervalTicks
 				&& Math.abs(a.dedupClusterSize - b.dedupClusterSize) < 0.02
 				&& a.massDropMode.equals(b.massDropMode)
 				&& a.maxDropsPerSecond == b.maxDropsPerSecond
 				&& Math.abs(a.massDropChance - b.massDropChance) < 0.005f
+				&& a.maxSoundsPerTick == b.maxSoundsPerTick
 				&& Math.abs(a.particleIntensity - b.particleIntensity) < 0.02f
 				&& a.maxExplosionParticlesPerTick == b.maxExplosionParticlesPerTick
 				&& a.smartParticleGovernor == b.smartParticleGovernor
 				&& a.smartParticleActiveLimit == b.smartParticleActiveLimit
 				&& a.smartParticleTargetFps == b.smartParticleTargetFps
-				&& a.fuseSmokeParticles == b.fuseSmokeParticles;
+				&& a.fuseSmokeParticles == b.fuseSmokeParticles
+				&& a.borderUpdateBudgetPerTick == b.borderUpdateBudgetPerTick
+				&& a.lightUpdateBudgetPerTick == b.lightUpdateBudgetPerTick;
 	}
 }

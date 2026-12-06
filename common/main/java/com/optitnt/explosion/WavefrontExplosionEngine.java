@@ -9,7 +9,6 @@ import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
 import net.minecraft.util.RandomSource;
-import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
@@ -20,16 +19,11 @@ import java.util.Arrays;
 import java.util.List;
 
 /**
- * ACCURATE ADVANCED ENGINE ("Точний просунутий"):
+ * ACCURATE ADVANCED ENGINE:
  * Multi-Source Bucketed Wavefront (26-neighbor Dial's Algorithm) replacing vanilla raycasting.
  *
- * Key advantages over raycasting:
- *   1. True Multi-Source Fusion: ALL TNTs detonating in the same region on a tick are seeded into ONE
- *      shared 3D energy grid — shockwaves merge naturally and every voxel is expanded at most ONCE!
- *   2. Realistic Shockwave Diffraction: blast pressure flows around obsidian corners and through bunker
- *      doorways while remaining 100% watertight against sealed obsidian/water shields (no diagonal leaks!).
- *   3. Zero-Allocation Dial's Buckets: O(1) push/pop in strictly decreasing energy order (no PriorityQueue,
- *      no heap sorting, lazy chunk resistance caching only on voxels actually reached by the wave).
+ * All TNTs detonating in the same region on a tick are seeded into one shared 3D energy grid
+ * so shockwaves merge and wrap around corners while blocked faces prevent diagonal leaks.
  */
 public final class WavefrontExplosionEngine {
 	private static final float UNLOADED = -1.0F;
@@ -46,9 +40,9 @@ public final class WavefrontExplosionEngine {
 	private static final double ENERGY_NORM_P = 3.77; // matches volumetric N^0.265 law
 	private static final double ENERGY_NORM_INV_P = 1.0 / ENERGY_NORM_P;
 
-	// Max local 3D wavefront grid size per region (72^3 = 373k voxels max -> ~3 MB reusable scratch)
+	// Max local 3D wavefront grid bounds per region (64^3 = 262,144 voxels max)
 	private static final int MAX_REGION_AXIS = 72;
-	private static final int MAX_REGION_VOXELS = 262_144; // 64x64x64
+	private static final int MAX_REGION_VOXELS = 262_144;
 
 	// 26-neighbor tables: [0..5] = 6 faces, [6..17] = 12 edges, [18..25] = 8 corners
 	private static final int[] OFF_X = new int[26];
@@ -185,7 +179,7 @@ public final class WavefrontExplosionEngine {
 			int gx = Mth.floor(x * invCell);
 			int gy = Mth.floor(y * invCell);
 			int gz = Mth.floor(z * invCell);
-			long key = packGridKey(gx, gy, gz);
+			long key = MassExplosionEngine.packGridKey(gx, gy, gz);
 
 			MassExplosionEngine.BlastCluster cluster = clusterGrid.get(key);
 			if (cluster == null) {
@@ -202,7 +196,7 @@ public final class WavefrontExplosionEngine {
 			activeClusters.get(i).finalizeCluster();
 		}
 
-		// Uniform 360-degree Fisher-Yates shuffle
+		// Shuffle clusters so time-budgeted region ordering stays unbiased around the blast
 		RandomSource random = level.getRandom();
 		for (int i = clusterCount - 1; i > 0; i--) {
 			int j = random.nextInt(i + 1);
@@ -626,18 +620,8 @@ public final class WavefrontExplosionEngine {
 		voxelFlags = new byte[newCap];
 	}
 
-	/**
-	 * Deterministic 3D rocky crater jitter in [0.82, 1.18] for natural jagged walls without Random overhead.
-	 */
 	private static float hashJitter(int x, int y, int z) {
-		int h = (x * 374761393) ^ (y * 668265263) ^ (z * 2147483647);
-		h = (h ^ (h >>> 13)) * 1274126177;
-		h ^= (h >>> 16);
-		return 0.82F + ((h & 255) * (0.36F / 255.0F));
-	}
-
-	private static long packGridKey(int x, int y, int z) {
-		return ((long) (x & 0x1FFFFF) << 43) | ((long) (z & 0x1FFFFF) << 22) | ((long) (y & 0x3FFFFF));
+		return 0.82F + MassExplosionEngine.hashUnitFloat(x, y, z) * 0.36F;
 	}
 
 	private static final class WaveRegion {

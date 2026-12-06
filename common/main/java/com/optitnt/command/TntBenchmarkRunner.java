@@ -31,10 +31,6 @@ public final class TntBenchmarkRunner {
 	private TntBenchmarkRunner() {
 	}
 
-	public static boolean isRunning() {
-		return active != null;
-	}
-
 	public static void start(CommandSourceStack source, int size, boolean optiEnabled, BlockPos center) {
 		if (active != null) {
 			source.sendFailure(Component.literal("[OptiTNT Bench] A benchmark is already running!"));
@@ -45,7 +41,6 @@ public final class TntBenchmarkRunner {
 		OptiTntConfig cfg = OptiTntConfig.get();
 		boolean previousEnabled = cfg.enabled;
 
-		// Ensure clean slate before starting
 		VirtualTntManager mgr = VirtualTntManager.get(level);
 		mgr.clearAll();
 
@@ -58,7 +53,6 @@ public final class TntBenchmarkRunner {
 			e.discard();
 		}
 
-		// Force-load chunks in scan area
 		int minCx = (center.getX() - scanRadius) >> 4;
 		int maxCx = (center.getX() + scanRadius) >> 4;
 		int minCz = (center.getZ() - scanRadius) >> 4;
@@ -69,12 +63,10 @@ public final class TntBenchmarkRunner {
 			}
 		}
 
-		// Place solid TNT cube centered at `center`
 		int half = size / 2;
 		BlockPos minCorner = new BlockPos(center.getX() - half, center.getY() - half, center.getZ() - half);
 		mgr.getChunkApplicator().fastFillCube(minCorner, size, Blocks.TNT.defaultBlockState());
 
-		// Set mode BEFORE igniting
 		cfg.enabled = optiEnabled;
 
 		// Ignite exact center block of the cube (identical trigger for vanilla and OptiTNT)
@@ -85,7 +77,7 @@ public final class TntBenchmarkRunner {
 		long now = System.nanoTime();
 		active = new ActiveBench(
 				source, level, size, optiEnabled, previousEnabled,
-				center, scanRadius, now, level.getGameTime()
+				center, scanRadius, now
 		);
 
 		String modeName = optiEnabled ? ("OPTITNT:" + cfg.simulationMode) : "VANILLA";
@@ -158,19 +150,17 @@ public final class TntBenchmarkRunner {
 		double avgMspt = (totalWallSec * 1000.0) / activeTicks;
 		double effTps = Math.min(20.0, activeTicks / Math.max(0.001, totalWallSec));
 
-		// Count EVERY AIR block inside the bounding box directly via LevelChunkSection (exact ground truth!)
+		// Count every AIR block inside the bounding box directly via LevelChunkSection
 		int totalAir = countAirBlocksFast(b.level, b.center, b.scanRadius);
 		int tntBlocks = b.size * b.size * b.size;
 		int stoneDestroyed = Math.max(0, totalAir - tntBlocks);
 
-		// Count remaining ItemEntities (drop pressure diagnostic)
 		AABB box = new AABB(
 				b.center.getX() - b.scanRadius, b.center.getY() - b.scanRadius, b.center.getZ() - b.scanRadius,
 				b.center.getX() + b.scanRadius, b.center.getY() + b.scanRadius, b.center.getZ() + b.scanRadius
 		);
 		int itemEntities = b.level.getEntitiesOfClass(ItemEntity.class, box).size();
 
-		// Clean up leftover entities so subsequent benchmarks start clean
 		for (Entity e : b.level.getEntities((Entity) null, box, ent -> ent instanceof PrimedTnt || ent instanceof ItemEntity)) {
 			e.discard();
 		}
@@ -254,7 +244,6 @@ public final class TntBenchmarkRunner {
 		final BlockPos center;
 		final int scanRadius;
 		final long startNanos;
-		final long startGameTick;
 
 		long lastTickNanos;
 		long lastActiveNanos;
@@ -266,7 +255,7 @@ public final class TntBenchmarkRunner {
 		double maxTickMs = 0.0;
 
 		ActiveBench(CommandSourceStack source, ServerLevel level, int size, boolean optiEnabled,
-		            boolean previousEnabled, BlockPos center, int scanRadius, long startNanos, long startGameTick) {
+		            boolean previousEnabled, BlockPos center, int scanRadius, long startNanos) {
 			this.source = source;
 			this.level = level;
 			this.size = size;
@@ -277,7 +266,6 @@ public final class TntBenchmarkRunner {
 			this.startNanos = startNanos;
 			this.lastTickNanos = startNanos;
 			this.lastActiveNanos = startNanos;
-			this.startGameTick = startGameTick;
 		}
 	}
 }

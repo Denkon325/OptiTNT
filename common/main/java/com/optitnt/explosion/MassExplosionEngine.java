@@ -28,11 +28,10 @@ import java.util.List;
 
 /**
  * Mass Explosion Solver:
- * Batches all virtual TNTs detonating in a tick into spatially deduplicated clusters,
- * solves block destruction via adaptive-LOD section-cached raycasting directly into
- * 4096-bit chunk-section bitmasks (zero BlockPos allocations), applies outward chain-reaction
- * impulse to nearby virtual TNTs (via Spatial Hash Grid) and real entities, and delegates
- * direct chunk writing to DirectChunkApplicator.
+ * Batches virtual TNTs detonating in a tick into spatially deduplicated clusters,
+ * solves block destruction via adaptive-LOD section-cached raycasting into per-section
+ * 4096-bit masks, applies blast impulse to nearby virtual TNTs and entities, and delegates
+ * chunk writes to DirectChunkApplicator.
  */
 public final class MassExplosionEngine {
 	private static final RayTable RAYS_HIGH = buildRayTable(16);   // 1352 rays (exact vanilla)
@@ -75,7 +74,7 @@ public final class MassExplosionEngine {
 		sectionMasks.clear();
 		chunkCache.clear();
 
-		// 1. Dynamic Adaptive Spatial Super-Cluster Batching (calibrated against vanilla benchmarks):
+		// 1. Adaptive spatial cluster batching (merges denser waves to bound per-tick raycasts)
 		double baseCell = cfg.dedupClusterSize;
 		double dynamicCell = baseCell;
 		if (count > 10000) {
@@ -115,8 +114,7 @@ public final class MassExplosionEngine {
 			activeClusters.get(i).finalizeCluster();
 		}
 
-		// Uniform Fisher-Yates shuffle across all detonation clusters so per-tick time budgeting
-		// processes explosions evenly around the entire 360° blast perimeter
+		// Shuffle clusters so time-budgeted deferrals stay evenly distributed around the blast perimeter
 		RandomSource random = level.getRandom();
 		for (int i = clusterCount - 1; i > 0; i--) {
 			int j = random.nextInt(i + 1);
@@ -146,10 +144,8 @@ public final class MassExplosionEngine {
 		int solvedClusters = 0;
 		int solvedRawDetonations = 0;
 		for (int cIdx = 0; cIdx < clusterCount; cIdx++) {
-			// Check time budget periodically after guaranteeing at least 4 clusters run
+			// Re-queue unsolved clusters for the next tick so no detonations are lost under CPU budget
 			if (cIdx >= 4 && (cIdx & 3) == 0 && System.nanoTime() >= deadlineNanos) {
-				// NEVER drop unsolved clusters! Re-queue them with fuse=1 so every part of the
-				// 360° shockwave front detonates smoothly on the very next tick.
 				for (int rem = cIdx; rem < clusterCount; rem++) {
 					BlastCluster deferred = activeClusters.get(rem);
 					virtualTnt.requeueDeferredCluster(
@@ -176,28 +172,19 @@ public final class MassExplosionEngine {
 
 			castClusterRays(cx, cy, cz, power, rays, random, chunkSource, minY, maxY);
 
-			// 3. Apply outward blast impulse to nearby active Virtual TNTs (preserves authentic vanilla chain-spread!)
 			virtualTnt.applyBlastImpulse(cx, cy, cz, power * 2.0, c.knockbackMultiplier);
 		}
 
-		// Trim activeClusters to actually solved clusters for downstream effects
 		List<BlastCluster> solvedList = solvedClusters == clusterCount
 				? activeClusters
 				: activeClusters.subList(0, solvedClusters);
 
-		// 4. Entity knockback/damage BEFORE spawning block drops (matches vanilla ServerExplosion order!)
+		// Entity knockback/damage runs before block drops, matching vanilla ServerExplosion order
 		if (solvedClusters > 0 && minAx <= maxAx) {
-			batchExplosion.update(
-					(minAx + maxAx) * 0.5,
-					(minAy + maxAy) * 0.5,
-					(minAz + maxAz) * 0.5,
-					4.0F
-			);
 			applyEntityEffects(solvedList, minAx, minAy, minAz, maxAx, maxAy, maxAz);
 			emitBudgetedAudioVisuals(solvedList, cfg);
 		}
 
-		// 5. Direct write into LevelChunkSections + chain-reaction TNT ignition + aggregated drops
 		int destroyedBlocks = applicator.applySectionMasks(sectionMasks, solvedList, virtualTnt);
 
 		return new DetonationStats(solvedRawDetonations, solvedClusters, destroyedBlocks);
@@ -455,22 +442,35 @@ public final class MassExplosionEngine {
 	}
 
 	void emitBudgetedAudioVisuals(List<BlastCluster> clusters, OptiTntConfig cfg) {
+		emitExplosionAudioVisuals(level, clusters, cfg, 1.0F, 0.2F, 3.5F, 0.6F, 6.0F, 24, false);
+	}
+
+	static void emitExplosionAudioVisuals(
+			ServerLevel level,
+			List<BlastCluster> clusters,
+			OptiTntConfig cfg,
+			float pitchBase,
+			float pitchSpread,
+			float volBase,
+			float volLogScale,
+			float volCap,
+			int vanillaFallbackCap,
+			boolean vanillaEmitterOnly
+	) {
 		int count = clusters.size();
 		if (count == 0) return;
 
-		// Aggregated sounds (maxSoundsPerTick)
 		int soundBudget = Math.min(cfg.maxSoundsPerTick, count);
 		if (soundBudget > 0) {
 			int stride = Math.max(1, count / soundBudget);
 			for (int i = 0, sent = 0; i < count && sent < soundBudget; i += stride, sent++) {
 				BlastCluster c = clusters.get(i);
-				float pitch = (1.0F + (level.getRandom().nextFloat() - level.getRandom().nextFloat()) * 0.2F) * 0.7F;
-				float volume = Math.min(6.0F, 3.5F + (float) Math.log1p(c.mergedCount) * 0.6F);
+				float pitch = (pitchBase + (level.getRandom().nextFloat() - level.getRandom().nextFloat()) * pitchSpread) * 0.7F;
+				float volume = Math.min(volCap, volBase + (float) Math.log1p(c.mergedCount) * volLogScale);
 				VersionCompat.playExplosionSound(level, c.x, c.y, c.z, volume, pitch);
 			}
 		}
 
-		// Rich client-side explosion particle burst via ONE compact S2C packet (governed by SmartParticleManager)
 		if (cfg.particleIntensity > 0.0F && cfg.maxExplosionParticlesPerTick > 0) {
 			List<ServerPlayer> players = level.players();
 			if (!players.isEmpty()) {
@@ -504,23 +504,30 @@ public final class MassExplosionEngine {
 					}
 				}
 
-				// Graceful fallback for vanilla clients without OptiTNT installed
 				if (anyVanillaClient) {
-					int fallbackBudget = Math.min(24, out);
+					int fallbackBudget = Math.min(vanillaFallbackCap, out);
 					int fStride = Math.max(1, out / Math.max(1, fallbackBudget));
 					for (int i = 0, sent = 0; i < out && sent < fallbackBudget; i += fStride, sent++) {
-						level.sendParticles(
-								pm[i] >= 3 ? ParticleTypes.EXPLOSION_EMITTER : ParticleTypes.EXPLOSION,
-								px[i], py[i] + 0.5, pz[i],
-								2, 0.7, 0.7, 0.7, 0.0
-						);
+						var particle = (vanillaEmitterOnly || pm[i] >= 3)
+								? ParticleTypes.EXPLOSION_EMITTER
+								: ParticleTypes.EXPLOSION;
+						int countPerBurst = vanillaEmitterOnly ? 1 : 2;
+						double spread = vanillaEmitterOnly ? 1.0 : 0.7;
+						level.sendParticles(particle, px[i], py[i] + 0.5, pz[i], countPerBurst, spread, spread, spread, 0.0);
 					}
 				}
 			}
 		}
 	}
 
-	private static long packGridKey(int x, int y, int z) {
+	static float hashUnitFloat(int x, int y, int z) {
+		int h = (x * 374761393) ^ (y * 668265263) ^ (z * 2147483647);
+		h = (h ^ (h >>> 13)) * 1274126177;
+		h ^= (h >>> 16);
+		return (h & 255) / 255.0F;
+	}
+
+	static long packGridKey(int x, int y, int z) {
 		// 21 bits X, 21 bits Z, 22 bits Y
 		return ((long) (x & 0x1FFFFF) << 43) | ((long) (z & 0x1FFFFF) << 22) | ((long) (y & 0x3FFFFF));
 	}
@@ -563,7 +570,7 @@ public final class MassExplosionEngine {
 		public float effectivePower;
 		public double knockbackMultiplier;
 
-		BlastCluster(double x, double y, double z, float power) {
+		public BlastCluster(double x, double y, double z, float power) {
 			this.x = x;
 			this.y = y;
 			this.z = z;
@@ -571,7 +578,7 @@ public final class MassExplosionEngine {
 			this.mergedCount = 1;
 		}
 
-		void merge(double ox, double oy, double oz, float power) {
+		public void merge(double ox, double oy, double oz, float power) {
 			this.x += ox;
 			this.y += oy;
 			this.z += oz;
@@ -581,21 +588,31 @@ public final class MassExplosionEngine {
 			this.mergedCount++;
 		}
 
-		void finalizeCluster() {
+		public void finalizeCluster() {
 			if (mergedCount > 1) {
 				double inv = 1.0 / mergedCount;
 				x *= inv;
 				y *= inv;
 				z *= inv;
-				// Calibrated damped cube-root volumetric energy scaling (R ~ R0 * N^0.265):
-				// Tuned against live A/B solid-stone benchmarks (1k / 3.4k / 15.6k TNT) to match vanilla crater volumes
-				// while keeping explosive super-cluster speed and zero backlog!
 				effectivePower = Math.min(16.0F, maxPower * (float) Math.pow(mergedCount, 0.265));
 				knockbackMultiplier = Math.min(3.0, 1.0 + Math.log1p(mergedCount - 1) * 0.45);
 			} else {
 				effectivePower = maxPower;
 				knockbackMultiplier = 1.0;
 			}
+		}
+
+		public void finalizeFastCluster() {
+			if (mergedCount > 1) {
+				double inv = 1.0 / mergedCount;
+				x *= inv;
+				y *= inv;
+				z *= inv;
+				effectivePower = Math.min(22.0F, maxPower * (float) Math.pow(mergedCount, 0.25));
+			} else {
+				effectivePower = Math.min(22.0F, Math.max(4.5F, maxPower));
+			}
+			knockbackMultiplier = Math.min(3.2, 1.0 + mergedCount * 0.15);
 		}
 	}
 

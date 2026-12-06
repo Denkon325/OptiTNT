@@ -14,11 +14,14 @@ import net.minecraft.world.level.block.Blocks;
 
 /**
  * Utility and benchmark command:
- *   /optitnt status      - Live virtual TNT count, CPU time, pending sync queues
- *   /optitnt cube <size> - Instantly places a size^3 cube of TNT ahead of the player for benchmarking
- *   /optitnt clear       - Emergency clears all active virtual TNTs and pending queues
- *   /optitnt toggle      - Toggles OptiTNT on/off for A/B comparison with vanilla
- *   /optitnt reload      - Reloads config/optitnt.json
+ *   /optitnt status                     - Live virtual TNT count, CPU time, pending sync queues
+ *   /optitnt mode <accurate|advanced|fast> - Switch explosion calculation mode
+ *   /optitnt cube <size>                - Places a size^3 cube of TNT ahead of the player
+ *   /optitnt relight [radiusChunks]     - Repairs lighting in loaded chunks around the caller
+ *   /optitnt bench <size> <optitnt|vanilla> - Runs an A/B TNT cube benchmark
+ *   /optitnt clear                      - Clears all active virtual TNTs and pending queues
+ *   /optitnt toggle                     - Toggles OptiTNT on/off
+ *   /optitnt reload                     - Reloads config/optitnt.json
  */
 public final class OptiTntCommand {
 	private OptiTntCommand() {

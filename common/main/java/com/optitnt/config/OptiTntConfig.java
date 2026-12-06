@@ -65,13 +65,13 @@ public class OptiTntConfig {
 	/** Spatial cluster merge grid size (blocks) for TNTs detonating in the same tick */
 	public double dedupClusterSize = 0.75;
 
-	/** Drop behavior during mass detonations: "NONE", "LIMITED", or "REDUCED" */
+	/** Drop behavior during mass detonations: "NONE" or "LIMITED" */
 	public String massDropMode = "LIMITED";
 
-	/** Max ItemEntities spawned per second in LIMITED/REDUCED drop mode */
+	/** Max ItemEntities spawned per second in LIMITED drop mode */
 	public int maxDropsPerSecond = 48;
 
-	/** Chance (0.0 - 1.0) for a destroyed block to contribute to aggregated drops in REDUCED/LIMITED mode */
+	/** Chance (0.0 - 1.0) for a destroyed block to contribute to aggregated drops in LIMITED mode */
 	public float massDropChance = 0.05f;
 
 	/** Max explosion sounds broadcast per tick during mass detonations */
@@ -196,7 +196,10 @@ public class OptiTntConfig {
 		visualSyncIntervalTicks = Math.clamp(visualSyncIntervalTicks, 1, 10);
 		visualSyncRange = Math.clamp(visualSyncRange, 32.0, 256.0);
 		dedupClusterSize = Math.clamp(dedupClusterSize, 0.25, 3.0);
-		if (massDropMode == null || (!massDropMode.equals("NONE") && !massDropMode.equals("LIMITED") && !massDropMode.equals("REDUCED"))) {
+		if ("NONE".equalsIgnoreCase(massDropMode)) {
+			massDropMode = "NONE";
+		} else {
+			// Also upgrades legacy "REDUCED" configs cleanly to "LIMITED"
 			massDropMode = "LIMITED";
 		}
 		maxDropsPerSecond = Math.clamp(maxDropsPerSecond, 0, 512);

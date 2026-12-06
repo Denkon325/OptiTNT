@@ -2,35 +2,23 @@ package com.optitnt.client.gui;
 
 import com.optitnt.client.compat.ClientVersionCompat;
 import com.optitnt.config.OptiTntConfig;
-import net.minecraft.ChatFormatting;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphicsExtractor;
-import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.ContainerObjectSelectionList;
-import net.minecraft.client.gui.components.CycleButton;
-import net.minecraft.client.gui.components.Tooltip;
-import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.layouts.HeaderAndFooterLayout;
 import net.minecraft.client.gui.layouts.LinearLayout;
-import net.minecraft.client.gui.narration.NarratableEntry;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 
 import java.util.List;
-import java.util.function.Consumer;
-import java.util.function.Function;
 
 /**
- * Full technical configuration sub-screen ("Advanced Settings") for power users.
- * Mutates the shared draft config owned by OptiTntConfigScreen.
+ * Advanced configuration sub-screen mutating the shared draft owned by OptiTntConfigScreen.
  */
 public final class OptiTntAdvancedConfigScreen extends Screen {
 	private final Screen parent;
 	private final OptiTntConfig draft;
 	private HeaderAndFooterLayout layout;
-	private AdvancedConfigList list;
+	private ConfigListWidget list;
 
 	public OptiTntAdvancedConfigScreen(Screen parent, OptiTntConfig sharedDraft) {
 		super(Component.translatable("optitnt.config.advanced.title"));
@@ -43,7 +31,7 @@ public final class OptiTntAdvancedConfigScreen extends Screen {
 		this.layout = new HeaderAndFooterLayout(this);
 		this.layout.addTitleHeader(this.title, this.font);
 
-		this.list = this.layout.addToContents(new AdvancedConfigList(this.minecraft, this.width, this.layout));
+		this.list = this.layout.addToContents(new ConfigListWidget(this.minecraft, this.font, this.width, this.layout, 25));
 		populateEntries();
 
 		LinearLayout footer = this.layout.addToFooter(LinearLayout.horizontal().spacing(8));
@@ -70,7 +58,6 @@ public final class OptiTntAdvancedConfigScreen extends Screen {
 	}
 
 	private void populateEntries() {
-		// === Section 1: General & Radar ===
 		list.addCategory("optitnt.config.cat.general");
 		list.addToggle("optitnt.config.optimize_vanilla", "optitnt.config.optimize_vanilla.tip",
 				draft.optimizeVanillaExplosions, v -> draft.optimizeVanillaExplosions = v);
@@ -87,7 +74,6 @@ public final class OptiTntAdvancedConfigScreen extends Screen {
 		list.addIntSlider("optitnt.config.contraption_limit", "optitnt.config.contraption_limit.tip",
 				32, 512, draft.redstoneContraptionLimit, v -> v + " TNT", v -> draft.redstoneContraptionLimit = v);
 
-		// === Section 2: Particles & Smart Governor ===
 		list.addCategory("optitnt.config.cat.particles");
 		list.addFloatSlider("optitnt.config.particle_intensity", "optitnt.config.particle_intensity.tip",
 				0.0F, 3.0F, 0.05F, draft.particleIntensity,
@@ -109,7 +95,6 @@ public final class OptiTntAdvancedConfigScreen extends Screen {
 				0, 16, draft.maxSoundsPerTick,
 				v -> v + "/t", v -> draft.maxSoundsPerTick = v);
 
-		// === Section 3: Performance & Budgets ===
 		list.addCategory("optitnt.config.cat.performance");
 		list.addFloatSlider("optitnt.config.cpu_budget", "optitnt.config.cpu_budget.tip",
 				1.0F, 30.0F, 0.5F, (float) draft.maxExplosionBudgetMs,
@@ -127,10 +112,9 @@ public final class OptiTntAdvancedConfigScreen extends Screen {
 				10_000, 250_000, draft.maxVirtualTnt,
 				v -> (v / 1000) + "k", v -> draft.maxVirtualTnt = (v / 5000) * 5000);
 
-		// === Section 4: Drops & World ===
 		list.addCategory("optitnt.config.cat.world");
 		list.addCycle("optitnt.config.drop_mode", "optitnt.config.drop_mode.tip",
-				List.of("LIMITED", "REDUCED", "NONE"), draft.massDropMode,
+				List.of("LIMITED", "NONE"), draft.massDropMode,
 				mode -> Component.translatable("optitnt.config.drop_mode." + mode.toLowerCase()),
 				v -> draft.massDropMode = v);
 		list.addFloatSlider("optitnt.config.drop_chance", "optitnt.config.drop_chance.tip",
@@ -145,106 +129,5 @@ public final class OptiTntAdvancedConfigScreen extends Screen {
 		list.addIntSlider("optitnt.config.light_budget", "optitnt.config.light_budget.tip",
 				0, 2048, draft.lightUpdateBudgetPerTick,
 				v -> v + "/t", v -> draft.lightUpdateBudgetPerTick = v);
-	}
-
-	private final class AdvancedConfigList extends ContainerObjectSelectionList<AdvEntry> {
-		private static final int ROW_WIDTH = 310;
-
-		AdvancedConfigList(Minecraft mc, int width, HeaderAndFooterLayout layout) {
-			super(mc, width, layout.getContentHeight(), layout.getHeaderHeight(), 25);
-		}
-
-		@Override
-		public int getRowWidth() {
-			return ROW_WIDTH;
-		}
-
-		void addCategory(String langKey) {
-			this.addEntry(new CategoryEntry(Component.translatable(langKey).withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD)));
-		}
-
-		void addToggle(String labelKey, String tipKey, boolean initial, Consumer<Boolean> onChange) {
-			CycleButton<Boolean> widget = CycleButton.onOffBuilder(initial)
-					.withTooltip(val -> Tooltip.create(Component.translatable(tipKey)))
-					.create(0, 0, ROW_WIDTH, 20, Component.translatable(labelKey), (btn, val) -> onChange.accept(val));
-			this.addEntry(new WidgetEntry(widget));
-		}
-
-		<T> void addCycle(String labelKey, String tipKey, List<T> values, T initial,
-		                  Function<T, Component> valueFormatter, Consumer<T> onChange) {
-			CycleButton<T> widget = CycleButton.builder(valueFormatter, initial)
-					.withValues(values)
-					.withTooltip(val -> Tooltip.create(Component.translatable(tipKey)))
-					.create(0, 0, ROW_WIDTH, 20, Component.translatable(labelKey), (btn, val) -> onChange.accept(val));
-			this.addEntry(new WidgetEntry(widget));
-		}
-
-		void addIntSlider(String labelKey, String tipKey, int min, int max, int initial,
-		                  Function<Integer, String> formatter, Consumer<Integer> onChange) {
-			OptiTntConfigScreen.IntSlider widget = new OptiTntConfigScreen.IntSlider(
-					ROW_WIDTH, labelKey, min, max, initial, formatter, onChange);
-			widget.setTooltip(Tooltip.create(Component.translatable(tipKey)));
-			this.addEntry(new WidgetEntry(widget));
-		}
-
-		void addFloatSlider(String labelKey, String tipKey, float min, float max, float step, float initial,
-		                    Function<Float, String> formatter, Consumer<Float> onChange) {
-			OptiTntConfigScreen.FloatSlider widget = new OptiTntConfigScreen.FloatSlider(
-					ROW_WIDTH, labelKey, min, max, step, initial, formatter, onChange);
-			widget.setTooltip(Tooltip.create(Component.translatable(tipKey)));
-			this.addEntry(new WidgetEntry(widget));
-		}
-	}
-
-	private abstract static class AdvEntry extends ContainerObjectSelectionList.Entry<AdvEntry> {
-	}
-
-	private final class CategoryEntry extends AdvEntry {
-		private final Component title;
-
-		CategoryEntry(Component title) {
-			this.title = title;
-		}
-
-		@Override
-		public void extractContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean hovered, float partialTick) {
-			graphics.centeredText(font, this.title, this.getContentXMiddle(), this.getContentY() + 6, 0xFFFFFFFF);
-		}
-
-		@Override
-		public List<? extends GuiEventListener> children() {
-			return List.of();
-		}
-
-		@Override
-		public List<? extends NarratableEntry> narratables() {
-			return List.of();
-		}
-	}
-
-	private static final class WidgetEntry extends AdvEntry {
-		private final AbstractWidget widget;
-
-		WidgetEntry(AbstractWidget widget) {
-			this.widget = widget;
-		}
-
-		@Override
-		public void extractContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean hovered, float partialTick) {
-			this.widget.setX(this.getContentX());
-			this.widget.setY(this.getContentY());
-			this.widget.setWidth(this.getContentWidth());
-			this.widget.extractRenderState(graphics, mouseX, mouseY, partialTick);
-		}
-
-		@Override
-		public List<? extends GuiEventListener> children() {
-			return List.of(this.widget);
-		}
-
-		@Override
-		public List<? extends NarratableEntry> narratables() {
-			return List.of(this.widget);
-		}
 	}
 }

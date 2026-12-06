@@ -25,7 +25,6 @@ public class OptiTntMod implements ModInitializer {
 	public void onInitialize() {
 		OptiTntConfig.load();
 
-		// Register compact S2C payloads for fake TNT visualization & smart client explosion particles
 		PayloadTypeRegistry.clientboundPlay().register(
 				FakeTntSyncPayload.TYPE,
 				FakeTntSyncPayload.STREAM_CODEC
@@ -35,26 +34,23 @@ public class OptiTntMod implements ModInitializer {
 				ExplosionEffectsPayload.STREAM_CODEC
 		);
 
-		// Per-level virtual TNT physics, batched explosions, direct chunk sync & client visual sync
 		ServerTickEvents.END_LEVEL_TICK.register(level -> {
 			VirtualTntManager.get(level).tick();
 			TntBenchmarkRunner.tick(level);
 		});
 
-		// Flush pending chunk relights synchronously BEFORE chunks serialize to disk (prevents dark craters on rejoin!)
+		// Flush pending chunk relights synchronously BEFORE chunks serialize to disk (prevents dark craters on rejoin)
 		ServerLifecycleEvents.BEFORE_SAVE.register((server, flush, force) -> {
 			for (var level : server.getAllLevels()) {
 				VirtualTntManager.get(level).getChunkApplicator().flushPendingRelightsSynchronously();
 			}
 		});
 
-		// Flush relights and clean up memory when worlds unload
 		ServerLevelEvents.UNLOAD.register((server, level) -> {
 			VirtualTntManager.get(level).getChunkApplicator().flushPendingRelightsSynchronously();
 			VirtualTntManager.unload(level);
 		});
 
-		// Register /optitnt utility & benchmark command
 		CommandRegistrationCallback.EVENT.register((dispatcher, registryAccess, environment) ->
 				OptiTntCommand.register(dispatcher));
 

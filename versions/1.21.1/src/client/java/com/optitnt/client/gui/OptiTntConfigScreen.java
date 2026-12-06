@@ -3,26 +3,15 @@ package com.optitnt.client.gui;
 import com.optitnt.config.OptiTntConfig;
 import com.optitnt.config.OptiTntPreset;
 import net.minecraft.ChatFormatting;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.GuiGraphics;
-import net.minecraft.client.gui.components.AbstractSliderButton;
-import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.components.ContainerObjectSelectionList;
-import net.minecraft.client.gui.components.CycleButton;
 import net.minecraft.client.gui.components.Tooltip;
-import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.layouts.HeaderAndFooterLayout;
 import net.minecraft.client.gui.layouts.LinearLayout;
-import net.minecraft.client.gui.narration.NarratableEntry;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.Mth;
 
 import java.util.List;
-import java.util.function.Consumer;
-import java.util.function.Function;
 
 /**
  * Main configuration screen for OptiTNT on MC 1.21.1 (opened from Mod Menu).
@@ -31,7 +20,7 @@ public final class OptiTntConfigScreen extends Screen {
 	private final Screen parent;
 	private HeaderAndFooterLayout layout;
 	private OptiTntConfig draft;
-	private SimpleConfigList list;
+	private ConfigListWidget list;
 
 	public OptiTntConfigScreen(Screen parent) {
 		super(Component.translatable("optitnt.config.title"));
@@ -44,7 +33,7 @@ public final class OptiTntConfigScreen extends Screen {
 		this.layout = new HeaderAndFooterLayout(this);
 		this.layout.addTitleHeader(this.title, this.font);
 
-		this.list = this.layout.addToContents(new SimpleConfigList(this.minecraft, this.width, this.layout));
+		this.list = this.layout.addToContents(new ConfigListWidget(this.minecraft, this.font, this.width, this.layout, 26));
 		populateBasicEntries();
 
 		LinearLayout footer = this.layout.addToFooter(LinearLayout.horizontal().spacing(8));
@@ -119,7 +108,7 @@ public final class OptiTntConfigScreen extends Screen {
 						currentPreset != null
 								? "optitnt.config.preset." + currentPreset.getId() + ".tip"
 								: "optitnt.config.preset.custom.tip")))
-				.width(SimpleConfigList.ROW_WIDTH)
+				.width(ConfigListWidget.ROW_WIDTH)
 				.build();
 		list.addWidget(presetBtn);
 
@@ -133,7 +122,7 @@ public final class OptiTntConfigScreen extends Screen {
 				draft.smartParticleGovernor, v -> draft.smartParticleGovernor = v);
 
 		list.addCycle("optitnt.config.drop_mode", "optitnt.config.drop_mode.tip",
-				List.of("LIMITED", "REDUCED", "NONE"), draft.massDropMode,
+				List.of("LIMITED", "NONE"), draft.massDropMode,
 				mode -> Component.translatable("optitnt.config.drop_mode." + mode.toLowerCase()),
 				v -> draft.massDropMode = v);
 
@@ -151,186 +140,8 @@ public final class OptiTntConfigScreen extends Screen {
 							}
 						})
 				.tooltip(Tooltip.create(Component.translatable("optitnt.config.open_advanced.tip")))
-				.width(SimpleConfigList.ROW_WIDTH)
+				.width(ConfigListWidget.ROW_WIDTH)
 				.build();
 		list.addWidget(advancedBtn);
-	}
-
-	private final class SimpleConfigList extends ContainerObjectSelectionList<SimpleEntry> {
-		static final int ROW_WIDTH = 310;
-
-		SimpleConfigList(Minecraft mc, int width, HeaderAndFooterLayout layout) {
-			super(mc, width, layout.getContentHeight(), layout.getHeaderHeight(), 26);
-		}
-
-		@Override
-		public int getRowWidth() {
-			return ROW_WIDTH;
-		}
-
-		void addCategory(String langKey) {
-			this.addEntry(new CategoryEntry(Component.translatable(langKey).withStyle(ChatFormatting.GOLD, ChatFormatting.BOLD)));
-		}
-
-		void addWidget(AbstractWidget widget) {
-			this.addEntry(new WidgetEntry(widget));
-		}
-
-		void addToggle(String labelKey, String tipKey, boolean initial, Consumer<Boolean> onChange) {
-			CycleButton<Boolean> widget = CycleButton.onOffBuilder(initial)
-					.withTooltip(val -> Tooltip.create(Component.translatable(tipKey)))
-					.create(0, 0, ROW_WIDTH, 20, Component.translatable(labelKey), (btn, val) -> onChange.accept(val));
-			this.addEntry(new WidgetEntry(widget));
-		}
-
-		<T> void addCycle(String labelKey, String tipKey, List<T> values, T initial,
-		                  Function<T, Component> valueFormatter, Consumer<T> onChange) {
-			CycleButton<T> widget = CycleButton.builder(valueFormatter)
-					.withValues(values)
-					.withInitialValue(initial)
-					.withTooltip(val -> Tooltip.create(Component.translatable(tipKey)))
-					.create(0, 0, ROW_WIDTH, 20, Component.translatable(labelKey), (btn, val) -> onChange.accept(val));
-			this.addEntry(new WidgetEntry(widget));
-		}
-
-		void addIntSlider(String labelKey, String tipKey, int min, int max, int initial,
-		                  Function<Integer, String> formatter, Consumer<Integer> onChange) {
-			IntSlider widget = new IntSlider(ROW_WIDTH, labelKey, min, max, initial, formatter, onChange);
-			widget.setTooltip(Tooltip.create(Component.translatable(tipKey)));
-			this.addEntry(new WidgetEntry(widget));
-		}
-
-		void addFloatSlider(String labelKey, String tipKey, float min, float max, float step, float initial,
-		                    Function<Float, String> formatter, Consumer<Float> onChange) {
-			FloatSlider widget = new FloatSlider(ROW_WIDTH, labelKey, min, max, step, initial, formatter, onChange);
-			widget.setTooltip(Tooltip.create(Component.translatable(tipKey)));
-			this.addEntry(new WidgetEntry(widget));
-		}
-	}
-
-	private abstract static class SimpleEntry extends ContainerObjectSelectionList.Entry<SimpleEntry> {
-	}
-
-	private final class CategoryEntry extends SimpleEntry {
-		private final Component title;
-
-		CategoryEntry(Component title) {
-			this.title = title;
-		}
-
-		@Override
-		public void render(GuiGraphics graphics, int index, int top, int left, int width, int height,
-		                   int mouseX, int mouseY, boolean hovered, float partialTick) {
-			graphics.drawCenteredString(font, this.title, left + width / 2, top + 6, 0xFFFFFFFF);
-		}
-
-		@Override
-		public List<? extends GuiEventListener> children() {
-			return List.of();
-		}
-
-		@Override
-		public List<? extends NarratableEntry> narratables() {
-			return List.of();
-		}
-	}
-
-	private static final class WidgetEntry extends SimpleEntry {
-		private final AbstractWidget widget;
-
-		WidgetEntry(AbstractWidget widget) {
-			this.widget = widget;
-		}
-
-		@Override
-		public void render(GuiGraphics graphics, int index, int top, int left, int width, int height,
-		                   int mouseX, int mouseY, boolean hovered, float partialTick) {
-			this.widget.setX(left);
-			this.widget.setY(top);
-			this.widget.setWidth(width);
-			this.widget.render(graphics, mouseX, mouseY, partialTick);
-		}
-
-		@Override
-		public List<? extends GuiEventListener> children() {
-			return List.of(this.widget);
-		}
-
-		@Override
-		public List<? extends NarratableEntry> narratables() {
-			return List.of(this.widget);
-		}
-	}
-
-	static final class IntSlider extends AbstractSliderButton {
-		private final String labelKey;
-		private final int min;
-		private final int max;
-		private final Function<Integer, String> formatter;
-		private final Consumer<Integer> onChange;
-
-		IntSlider(int width, String labelKey, int min, int max, int initial,
-		          Function<Integer, String> formatter, Consumer<Integer> onChange) {
-			super(0, 0, width, 20, CommonComponents.EMPTY,
-					(double) (Mth.clamp(initial, min, max) - min) / (double) Math.max(1, max - min));
-			this.labelKey = labelKey;
-			this.min = min;
-			this.max = max;
-			this.formatter = formatter;
-			this.onChange = onChange;
-			updateMessage();
-		}
-
-		private int currentInt() {
-			return Mth.clamp((int) Math.round(min + value * (max - min)), min, max);
-		}
-
-		@Override
-		protected void updateMessage() {
-			this.setMessage(Component.translatable(labelKey).append(": ").append(formatter.apply(currentInt())));
-		}
-
-		@Override
-		protected void applyValue() {
-			onChange.accept(currentInt());
-		}
-	}
-
-	static final class FloatSlider extends AbstractSliderButton {
-		private final String labelKey;
-		private final float min;
-		private final float max;
-		private final float step;
-		private final Function<Float, String> formatter;
-		private final Consumer<Float> onChange;
-
-		FloatSlider(int width, String labelKey, float min, float max, float step, float initial,
-		            Function<Float, String> formatter, Consumer<Float> onChange) {
-			super(0, 0, width, 20, CommonComponents.EMPTY,
-					(Mth.clamp(initial, min, max) - min) / Math.max(1.0E-4F, max - min));
-			this.labelKey = labelKey;
-			this.min = min;
-			this.max = max;
-			this.step = step;
-			this.formatter = formatter;
-			this.onChange = onChange;
-			updateMessage();
-		}
-
-		private float currentFloat() {
-			float raw = (float) (min + value * (max - min));
-			float snapped = Math.round(raw / step) * step;
-			return Mth.clamp(snapped, min, max);
-		}
-
-		@Override
-		protected void updateMessage() {
-			this.setMessage(Component.translatable(labelKey).append(": ").append(formatter.apply(currentFloat())));
-		}
-
-		@Override
-		protected void applyValue() {
-			onChange.accept(currentFloat());
-		}
 	}
 }

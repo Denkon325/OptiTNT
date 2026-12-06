@@ -17,7 +17,6 @@ public final class FakeTntClientState {
 
 	private static final BlockPos.MutableBlockPos COLLISION_POS = new BlockPos.MutableBlockPos();
 
-	private static int totalVirtualCount = 0;
 	private static int count = 0;
 	private static int ticksSinceSync = 0;
 
@@ -37,7 +36,6 @@ public final class FakeTntClientState {
 	}
 
 	public static void applySync(FakeTntSyncPayload payload) {
-		totalVirtualCount = payload.totalVirtualCount();
 		int n = payload.count();
 		count = n;
 		ticksSinceSync = 0;
@@ -68,7 +66,7 @@ public final class FakeTntClientState {
 		System.arraycopy(payload.fuse(), 0, fuse, 0, n);
 		System.arraycopy(payload.flags(), 0, flags, 0, n);
 
-		// Compute smooth previous-tick positions without ever rewinding an on-ground TNT into the floor!
+		// Compute previous-tick positions without rewinding an on-ground TNT into the floor
 		for (int i = 0; i < n; i++) {
 			boolean onGround = (flags[i] & FakeTntSyncPayload.FLAG_ON_GROUND) != 0;
 			prevX[i] = Math.abs(vx[i]) > 1.0E-4F ? x[i] - vx[i] : x[i];
@@ -91,20 +89,7 @@ public final class FakeTntClientState {
 		while (i < count) {
 			short f = (short) (fuse[i] - 1);
 			if (f <= 0) {
-				int last = --count;
-				if (i < last) {
-					prevX[i] = prevX[last];
-					prevY[i] = prevY[last];
-					prevZ[i] = prevZ[last];
-					x[i] = x[last];
-					y[i] = y[last];
-					z[i] = z[last];
-					vx[i] = vx[last];
-					vy[i] = vy[last];
-					vz[i] = vz[last];
-					fuse[i] = fuse[last];
-					flags[i] = flags[last];
-				}
+				swapRemove(i);
 				continue;
 			}
 			fuse[i] = f;
@@ -159,8 +144,24 @@ public final class FakeTntClientState {
 			i++;
 		}
 
-		// Emit classic rising fuse smoke from visible fake TNTs (governed by SmartParticleManager)
 		SmartParticleManager.emitFuseSmoke(level, x, y, z, count);
+	}
+
+	private static void swapRemove(int i) {
+		int last = --count;
+		if (i < last) {
+			prevX[i] = prevX[last];
+			prevY[i] = prevY[last];
+			prevZ[i] = prevZ[last];
+			x[i] = x[last];
+			y[i] = y[last];
+			z[i] = z[last];
+			vx[i] = vx[last];
+			vy[i] = vy[last];
+			vz[i] = vz[last];
+			fuse[i] = fuse[last];
+			flags[i] = flags[last];
+		}
 	}
 
 	private static boolean hasSolidFloor(ClientLevel level, float px, float py, float pz) {
@@ -197,17 +198,12 @@ public final class FakeTntClientState {
 	}
 
 	public static void clear() {
-		totalVirtualCount = 0;
 		count = 0;
 		ticksSinceSync = 0;
 	}
 
 	public static int getCount() {
 		return count;
-	}
-
-	public static int getTotalVirtualCount() {
-		return totalVirtualCount;
 	}
 
 	public static float getInterpX(int i, float partialTicks) {

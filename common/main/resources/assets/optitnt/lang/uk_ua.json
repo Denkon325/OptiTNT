@@ -77,7 +77,6 @@
   "optitnt.config.drop_mode": "Дроп блоків",
   "optitnt.config.drop_mode.tip": "Керує випадінням предметів під час масових вибухів.",
   "optitnt.config.drop_mode.limited": "Обмежений",
-  "optitnt.config.drop_mode.reduced": "Зменшений",
   "optitnt.config.drop_mode.none": "Вимкнено",
   "optitnt.config.drop_chance": "Шанс випадіння блоку",
   "optitnt.config.drop_chance.tip": "Яка частка зруйнованих блоків випадає у вигляді предметів.",

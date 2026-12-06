@@ -26,19 +26,24 @@ import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.FallingBlock;
 import net.minecraft.world.level.block.TntBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.Explosion;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.material.FluidState;
 
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Direct Chunk Section Applicator:
@@ -165,9 +170,9 @@ public final class DirectChunkApplicator {
 				syncPositions = new ShortOpenHashSet(64);
 			}
 
-			// Track which (lx, lz) columns in this section were modified so we update heightmaps efficiently
+			// Track modified (lx, lz) columns in this section for heightmap updates
 			int[] highestModifiedY = new int[256];
-			java.util.Arrays.fill(highestModifiedY, Integer.MIN_VALUE);
+			Arrays.fill(highestModifiedY, Integer.MIN_VALUE);
 
 			int sectionDestroyed = 0;
 
@@ -195,13 +200,11 @@ public final class DirectChunkApplicator {
 					int wy = baseY + ly;
 					int wz = baseZ + lz;
 
-					// Remove BlockEntity safely before clearing block
 					if (oldState.hasBlockEntity()) {
 						mutablePos.set(wx, wy, wz);
 						chunk.removeBlockEntity(mutablePos);
 					}
 
-					// Direct PalettedContainer write (unchecked=false)
 					section.setBlockState(lx, ly, lz, AIR, false);
 					sectionDestroyed++;
 					totalDestroyed++;
@@ -215,17 +218,12 @@ public final class DirectChunkApplicator {
 						highestModifiedY[colIdx] = wy;
 					}
 
-					// Chain reaction: vanilla TNT -> VirtualTntManager; modded TntBlock subclasses -> native wasExploded!
+					// Chain reaction: vanilla TNT -> VirtualTntManager; modded TntBlock subclasses -> native wasExploded
 					if (oldState.is(Blocks.TNT)) {
 						spawnChainVirtualTnt(wx, wy, wz, clusters, virtualTnt);
 					} else if (oldState.getBlock() instanceof TntBlock && moddedTntTriggered < 64) {
 						moddedTntTriggered++;
-						try {
-							VersionCompat.triggerModdedTntWasExploded(
-									oldState.getBlock(), level, new BlockPos(wx, wy, wz), compatExplosion.asExplosion());
-						} catch (Throwable t) {
-							OptiTntMod.LOGGER.debug("Modded TntBlock.wasExploded failed safely at {},{},{}: {}", wx, wy, wz, t.toString());
-						}
+						tryTriggerModdedTnt(oldState.getBlock(), level, wx, wy, wz, compatExplosion.asExplosion());
 					} else if (collectDrops && level.getRandom().nextFloat() < cfg.massDropChance) {
 						Item item = oldState.getBlock().asItem();
 						if (item != Items.AIR) {
@@ -255,10 +253,8 @@ public final class DirectChunkApplicator {
 			if (sectionDestroyed > 0) {
 				VersionCompat.markChunkUnsaved(chunk);
 
-				// Update Heightmaps for modified columns in this section
 				updateHeightmaps(chunk, highestModifiedY);
 
-				// Update section light empty status immediately (both becoming empty and non-empty)
 				boolean isNowEmpty = section.hasOnlyAir();
 				if (wasEmpty != isNowEmpty) {
 					lightEngine.updateSectionStatus(SectionPos.of(secX, secY, secZ), isNowEmpty);
@@ -296,7 +292,6 @@ public final class DirectChunkApplicator {
 			}
 		}
 
-		// Spawn aggregated drops (strictly capped per second)
 		if (collectDrops && dropCounts != null && !dropCounts.isEmpty() && dropSamples > 0) {
 			spawnAggregatedDrops(dropCounts,
 					dropAnchorX / dropSamples,
@@ -306,6 +301,14 @@ public final class DirectChunkApplicator {
 		}
 
 		return totalDestroyed;
+	}
+
+	static void tryTriggerModdedTnt(Block block, ServerLevel level, int wx, int wy, int wz, Explosion explosion) {
+		try {
+			VersionCompat.triggerModdedTntWasExploded(block, level, new BlockPos(wx, wy, wz), explosion);
+		} catch (Throwable t) {
+			OptiTntMod.LOGGER.debug("Modded TntBlock.wasExploded failed at {},{},{}: {}", wx, wy, wz, t.toString());
+		}
 	}
 
 	private void spawnChainVirtualTnt(int wx, int wy, int wz,
@@ -539,7 +542,7 @@ public final class DirectChunkApplicator {
 			borderProcessed++;
 		}
 
-		// 3. Budgeted block-light checks (for destroyed torches/lava)
+		// 3. Budgeted block-light checks (destroyed torches/lava)
 		LevelLightEngine lightEngine = chunkSource.getLightEngine();
 		int lightBudget = cfg.lightUpdateBudgetPerTick;
 		int lightProcessed = 0;
@@ -639,8 +642,8 @@ public final class DirectChunkApplicator {
 						if (fluid.isEmpty()) continue;
 
 						int wx = baseX + lx;
-						// Check if air is below or on any horizontal side (floating pocket or exposed lake wall!)
-						if (isAirOrReplaceableNeighbor(section, lx, ly, lz, wx, wy, wz, checkPos)) {
+						// Check if air is below or on any horizontal side
+						if (isAirNeighbor(section, lx, ly, lz, wx, wy, wz, checkPos)) {
 							BlockPos imm = new BlockPos(wx, wy, wz);
 							level.scheduleTick(imm, fluid.getType(), fluid.getType().getTickDelay(level));
 							// Cap per chunk so an entire deep ocean doesn't queue 20,000 redundant ticks at once
@@ -654,9 +657,9 @@ public final class DirectChunkApplicator {
 		}
 	}
 
-	private boolean isAirOrReplaceableNeighbor(LevelChunkSection section, int lx, int ly, int lz,
-	                                           int wx, int wy, int wz, BlockPos.MutableBlockPos tmp) {
-		// Down (catches floating water cubes immediately!)
+	private boolean isAirNeighbor(LevelChunkSection section, int lx, int ly, int lz,
+	                              int wx, int wy, int wz, BlockPos.MutableBlockPos tmp) {
+		// Down (catches floating water pockets)
 		if (ly > 0) {
 			if (section.getBlockState(lx, ly - 1, lz).isAir()) return true;
 		} else if (wy > VersionCompat.getMinY(level)) {
@@ -821,7 +824,7 @@ public final class DirectChunkApplicator {
 		}
 
 		// Queue all dirty chunks in one parallel batch on ThreadedLevelLightEngine / ScalableLux
-		java.util.List<CompletableFuture<?>> pendingFutures = new java.util.ArrayList<>();
+		List<CompletableFuture<?>> pendingFutures = new ArrayList<>();
 		while (!dirtyLightOrder.isEmpty()) {
 			long chunkKey = dirtyLightOrder.dequeueLong();
 			dirtyLightChunks.remove(chunkKey);
@@ -840,8 +843,11 @@ public final class DirectChunkApplicator {
 			try {
 				CompletableFuture.allOf(
 						pendingFutures.toArray(new CompletableFuture[0])
-				).get(5, java.util.concurrent.TimeUnit.SECONDS);
-			} catch (Exception ignored) {
+				).get(5, TimeUnit.SECONDS);
+			} catch (InterruptedException e) {
+				Thread.currentThread().interrupt();
+			} catch (Exception e) {
+				OptiTntMod.LOGGER.debug("Timed out or failed waiting for chunk relights on save: {}", e.toString());
 			}
 		}
 	}
@@ -981,10 +987,6 @@ public final class DirectChunkApplicator {
 
 	public int getPendingSectionSyncCount() {
 		return pendingSectionSyncs.size() + fullChunkSyncSet.size();
-	}
-
-	public int getPendingBorderUpdateCount() {
-		return pendingBorderUpdates.size();
 	}
 
 	public void clear() {
