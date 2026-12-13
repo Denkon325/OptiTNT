@@ -1,5 +1,8 @@
 package com.optitnt.compat;
 
+import com.mojang.brigadier.arguments.ArgumentType;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.context.CommandContext;
 import com.optitnt.OptiTntMod;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.commands.CommandSourceStack;
@@ -26,6 +29,8 @@ import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.function.Predicate;
+
 /**
  * Version adapter for Minecraft 1.21.1 (obfuscated/Intermediary release).
  */
@@ -41,8 +46,16 @@ public final class VersionCompat {
 				.orElse("1.21.1");
 	}
 
-	public static boolean hasGamemasterPermission(CommandSourceStack src) {
-		return src.hasPermission(2);
+	public static Predicate<CommandSourceStack> gamemasterRequirement() {
+		return src -> src.hasPermission(2);
+	}
+
+	public static ArgumentType<Integer> integerArg(int min, int max) {
+		return IntegerArgumentType.integer(min, max);
+	}
+
+	public static int getIntegerArg(CommandContext<?> ctx, String name) {
+		return IntegerArgumentType.getInteger(ctx, name);
 	}
 
 	public static int getMinY(Level level) {

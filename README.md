@@ -8,6 +8,7 @@ Download prebuilt releases on [Modrinth](https://modrinth.com/mod/optitnt).
 
 ## Supported Minecraft versions
 
+- `26.4` (Fabric)
 - `26.3` (Fabric)
 - `26.2` (Fabric)
 - `26.1` – `26.1.2` (Fabric)
@@ -53,7 +54,7 @@ In **Fast** mode on the same setup, a **100×100×100** cube in solid stone fini
 
 ## Compatibility
 
-OptiTNT is tested on Minecraft 26.1–26.3 and 1.21.1 alongside Sodium, Iris, Lithium, ScalableLux, FerriteCore, ImmediatelyFast, Entity Culling, MoreCulling, Krypton, BadOptimizations, Spark, and Mod Menu.
+OptiTNT is tested on Minecraft 26.1–26.4 and 1.21.1 alongside Sodium, Iris, Lithium, ScalableLux, FerriteCore, ImmediatelyFast, Entity Culling, MoreCulling, Krypton, BadOptimizations, Spark, and Mod Menu.
 
 When ScalableLux is present, OptiTNT uses its native async chunk relighting. Custom modded TNT blocks and entities, tagged or custom-power TNTs, and unbreakable modded blocks are ignored so other mods keep their own behavior.
 
@@ -77,7 +78,7 @@ Requires **JDK 25** (the `1.21.1` target automatically cross-compiles to Java 21
 ./gradlew buildAll
 
 # Or build a single version
-./gradlew :versions:26.3:build
+./gradlew :versions:26.4:build
 ./gradlew :versions:1.21.1:build
 ```
 

@@ -14,12 +14,11 @@ import net.minecraft.client.renderer.entity.TntRenderer;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
 import net.minecraft.core.BlockPos;
-import net.minecraft.util.Mth;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Native Minecraft 26.3 Blaze3D/Vulkan/Sodium-compatible fake TNT renderer.
+ * Native Minecraft 26.x Blaze3D/Vulkan/Sodium-compatible fake TNT renderer.
  * Submits all visible sampled virtual TNTs directly into SubmitNodeCollector in one pass
  * with frustum culling, exact vanilla white-flash & pre-explosion swell animations,
  * and zero Entity allocations or shadow passes.
@@ -89,7 +88,7 @@ public final class FakeTntRenderer {
 				poseStack.translate(rx - camX, ry - camY + 0.5, rz - camZ);
 
 				if (fuseRemaining < 10.0F) {
-					float t = Mth.clamp(1.0F - fuseRemaining / 10.0F, 0.0F, 1.0F);
+					float t = Math.clamp(1.0F - fuseRemaining / 10.0F, 0.0F, 1.0F);
 					t *= t;
 					t *= t;
 					float scale = 1.0F + t * 0.3F;

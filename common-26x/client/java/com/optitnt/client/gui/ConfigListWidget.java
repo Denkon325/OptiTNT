@@ -1,5 +1,6 @@
 package com.optitnt.client.gui;
 
+import com.optitnt.client.compat.ClientVersionCompat;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -14,7 +15,6 @@ import net.minecraft.client.gui.layouts.HeaderAndFooterLayout;
 import net.minecraft.client.gui.narration.NarratableEntry;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.Mth;
 
 import java.util.List;
 import java.util.function.Consumer;
@@ -75,7 +75,7 @@ final class ConfigListWidget extends ContainerObjectSelectionList<ConfigListWidg
 		this.addEntry(new WidgetEntry(widget));
 	}
 
-	abstract static class ConfigEntry extends ContainerObjectSelectionList.Entry<ConfigEntry> {
+	abstract static class ConfigEntry extends ClientVersionCompat.CompatListEntry<ConfigEntry> {
 	}
 
 	private final class CategoryEntry extends ConfigEntry {
@@ -86,7 +86,7 @@ final class ConfigListWidget extends ContainerObjectSelectionList<ConfigListWidg
 		}
 
 		@Override
-		public void extractContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean hovered, float partialTick) {
+		protected void extractCompatContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean hovered, float partialTick) {
 			graphics.centeredText(font, this.title, this.getContentXMiddle(), this.getContentY() + 6, 0xFFFFFFFF);
 		}
 
@@ -109,11 +109,11 @@ final class ConfigListWidget extends ContainerObjectSelectionList<ConfigListWidg
 		}
 
 		@Override
-		public void extractContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean hovered, float partialTick) {
+		protected void extractCompatContent(GuiGraphicsExtractor graphics, int mouseX, int mouseY, boolean hovered, float partialTick) {
 			this.widget.setX(this.getContentX());
 			this.widget.setY(this.getContentY());
 			this.widget.setWidth(this.getContentWidth());
-			this.widget.extractRenderState(graphics, mouseX, mouseY, partialTick);
+			ClientVersionCompat.extractWidgetRenderState(this.widget, graphics, mouseX, mouseY, partialTick);
 		}
 
 		@Override
@@ -137,7 +137,7 @@ final class ConfigListWidget extends ContainerObjectSelectionList<ConfigListWidg
 		IntSlider(int width, String labelKey, int min, int max, int initial,
 		          Function<Integer, String> formatter, Consumer<Integer> onChange) {
 			super(0, 0, width, 20, CommonComponents.EMPTY,
-					(double) (Mth.clamp(initial, min, max) - min) / (double) Math.max(1, max - min));
+					(double) (Math.clamp(initial, min, max) - min) / (double) Math.max(1, max - min));
 			this.labelKey = labelKey;
 			this.min = min;
 			this.max = max;
@@ -147,7 +147,7 @@ final class ConfigListWidget extends ContainerObjectSelectionList<ConfigListWidg
 		}
 
 		private int currentInt() {
-			return Mth.clamp((int) Math.round(min + value * (max - min)), min, max);
+			return Math.clamp((int) Math.round(min + value * (max - min)), min, max);
 		}
 
 		@Override
@@ -172,7 +172,7 @@ final class ConfigListWidget extends ContainerObjectSelectionList<ConfigListWidg
 		FloatSlider(int width, String labelKey, float min, float max, float step, float initial,
 		            Function<Float, String> formatter, Consumer<Float> onChange) {
 			super(0, 0, width, 20, CommonComponents.EMPTY,
-					(Mth.clamp(initial, min, max) - min) / Math.max(1.0E-4F, max - min));
+					(Math.clamp(initial, min, max) - min) / Math.max(1.0E-4F, max - min));
 			this.labelKey = labelKey;
 			this.min = min;
 			this.max = max;
@@ -185,7 +185,7 @@ final class ConfigListWidget extends ContainerObjectSelectionList<ConfigListWidg
 		private float currentFloat() {
 			float raw = (float) (min + value * (max - min));
 			float snapped = Math.round(raw / step) * step;
-			return Mth.clamp(snapped, min, max);
+			return Math.clamp(snapped, min, max);
 		}
 
 		@Override

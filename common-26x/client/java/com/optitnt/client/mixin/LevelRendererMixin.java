@@ -11,7 +11,7 @@ import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
- * Hooks Minecraft 26.3's LevelRenderer.submitEntities() to submit all sampled fake TNTs
+ * Hooks Minecraft 26.x's LevelRenderer.submitEntities() to submit all sampled fake TNTs
  * cleanly into the native Blaze3D SubmitNodeCollector (compatible with OpenGL, Vulkan, Sodium, Iris,
  * ImmediatelyFast, EntityCulling, and MoreCulling).
  */

@@ -1,7 +1,6 @@
 package com.optitnt.command;
 
 import com.mojang.brigadier.CommandDispatcher;
-import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.optitnt.compat.VersionCompat;
 import com.optitnt.config.OptiTntConfig;
 import com.optitnt.tnt.VirtualTntManager;
@@ -29,7 +28,7 @@ public final class OptiTntCommand {
 
 	public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
 		dispatcher.register(Commands.literal("optitnt")
-				.requires(VersionCompat::hasGamemasterPermission)
+				.requires(VersionCompat.gamemasterRequirement())
 				.then(Commands.literal("status")
 						.executes(ctx -> {
 							CommandSourceStack src = ctx.getSource();
@@ -116,29 +115,29 @@ public final class OptiTntCommand {
 								})))
 				.then(Commands.literal("relight")
 						.executes(ctx -> executeRelight(ctx.getSource(), 6))
-						.then(Commands.argument("radiusChunks", IntegerArgumentType.integer(1, 16))
-								.executes(ctx -> executeRelight(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "radiusChunks")))))
+						.then(Commands.argument("radiusChunks", VersionCompat.integerArg(1, 16))
+								.executes(ctx -> executeRelight(ctx.getSource(), VersionCompat.getIntegerArg(ctx, "radiusChunks")))))
 				.then(Commands.literal("bench")
-						.then(Commands.argument("size", IntegerArgumentType.integer(2, 100))
+						.then(Commands.argument("size", VersionCompat.integerArg(2, 100))
 								.then(Commands.literal("optitnt")
 										.executes(ctx -> {
-											int size = IntegerArgumentType.getInteger(ctx, "size");
+											int size = VersionCompat.getIntegerArg(ctx, "size");
 											BlockPos center = BlockPos.containing(ctx.getSource().getPosition());
 											TntBenchmarkRunner.start(ctx.getSource(), size, true, center);
 											return 1;
 										}))
 								.then(Commands.literal("vanilla")
 										.executes(ctx -> {
-											int size = IntegerArgumentType.getInteger(ctx, "size");
+											int size = VersionCompat.getIntegerArg(ctx, "size");
 											BlockPos center = BlockPos.containing(ctx.getSource().getPosition());
 											TntBenchmarkRunner.start(ctx.getSource(), size, false, center);
 											return 1;
 										}))))
 				.then(Commands.literal("cube")
-						.then(Commands.argument("size", IntegerArgumentType.integer(2, 100))
+						.then(Commands.argument("size", VersionCompat.integerArg(2, 100))
 								.executes(ctx -> {
 									CommandSourceStack src = ctx.getSource();
-									int size = IntegerArgumentType.getInteger(ctx, "size");
+									int size = VersionCompat.getIntegerArg(ctx, "size");
 									ServerLevel level = src.getLevel();
 									BlockPos base = BlockPos.containing(src.getPosition()).offset(4, 0, -(size / 2));
 

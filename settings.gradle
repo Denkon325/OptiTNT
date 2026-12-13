@@ -11,6 +11,7 @@ pluginManagement {
 
 rootProject.name = 'optitnt'
 
+include 'versions:26.4'
 include 'versions:26.3'
 include 'versions:26.2'
 include 'versions:26.1'

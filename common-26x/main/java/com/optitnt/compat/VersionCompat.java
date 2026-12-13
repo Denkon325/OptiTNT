@@ -1,5 +1,7 @@
 package com.optitnt.compat;
 
+import com.mojang.brigadier.arguments.ArgumentType;
+import com.mojang.brigadier.context.CommandContext;
 import com.optitnt.OptiTntMod;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.commands.CommandSourceStack;
@@ -12,6 +14,8 @@ import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.permissions.PermissionCheck;
+import net.minecraft.server.permissions.Permissions;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
 import net.minecraft.util.RandomSource;
@@ -29,6 +33,8 @@ import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.function.Predicate;
+
 /**
  * Version adapter for Minecraft 26.x (un-obfuscated / Mojang-mapped runtime).
  */
@@ -44,8 +50,16 @@ public final class VersionCompat {
 				.orElse("26.x");
 	}
 
-	public static boolean hasGamemasterPermission(CommandSourceStack src) {
-		return Commands.hasPermission(Commands.LEVEL_GAMEMASTERS).test(src);
+	public static Predicate<CommandSourceStack> gamemasterRequirement() {
+		return Commands.hasPermission(new PermissionCheck.Require(Permissions.COMMANDS_GAMEMASTER));
+	}
+
+	public static ArgumentType<Integer> integerArg(int min, int max) {
+		return CommandArgumentCompat.integer(min, max);
+	}
+
+	public static int getIntegerArg(CommandContext<?> ctx, String name) {
+		return CommandArgumentCompat.getInteger(ctx, name);
 	}
 
 	public static int getMinY(Level level) {

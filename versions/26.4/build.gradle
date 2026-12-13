@@ -1,0 +1,77 @@
+plugins {
+	id 'net.fabricmc.fabric-loom'
+	id 'maven-publish'
+}
+
+version = project.mod_version
+group = rootProject.property('maven_group')
+
+base {
+	archivesName = rootProject.property('archives_base_name')
+}
+
+repositories {
+	maven {
+		name = 'Terraformers'
+		url = 'https://maven.terraformersmc.com/releases/'
+	}
+}
+
+loom {
+	splitEnvironmentSourceSets()
+
+	mods {
+		"optitnt" {
+			sourceSet sourceSets.main
+			sourceSet sourceSets.client
+		}
+	}
+}
+
+sourceSets {
+	main {
+		java.srcDirs += ['../../common/main/java', '../../common-26x/main/java']
+		resources.srcDirs += ['../../common/main/resources', '../../common-26x/main/resources']
+	}
+	client {
+		java.srcDirs += ['../../common/client/java', '../../common-26x/client/java']
+		resources.srcDirs += ['../../common-26x/client/resources']
+	}
+}
+
+dependencies {
+	minecraft "com.mojang:minecraft:${project.minecraft_version}"
+	implementation "net.fabricmc:fabric-loader:${rootProject.property('loader_version')}"
+	implementation "net.fabricmc.fabric-api:fabric-api:${project.fabric_api_version}"
+	clientImplementation "com.terraformersmc:modmenu:${project.modmenu_version}"
+}
+
+processResources {
+	def modVersion = project.version
+	inputs.property "version", modVersion
+
+	filesMatching("fabric.mod.json") {
+		expand "version": modVersion
+	}
+}
+
+tasks.withType(JavaCompile).configureEach {
+	it.options.release = 25
+	it.options.encoding = "UTF-8"
+}
+
+java {
+	withSourcesJar()
+	sourceCompatibility = JavaVersion.VERSION_25
+	targetCompatibility = JavaVersion.VERSION_25
+}
+
+jar {
+	def archiveBase = rootProject.property('archives_base_name')
+	def licenseFile = rootProject.file("LICENSE")
+	inputs.file(licenseFile)
+
+	from(licenseFile) {
+		rename { "${it}_${archiveBase}" }
+	}
+}

@@ -152,7 +152,8 @@ public final class SmartParticleManager {
 				}
 			}
 
-			int coreBursts = Mth.clamp(Math.round(2.5F * clusterIntensity), 1, Math.min(8, clusterCap - used));
+			int coreMax = Math.min(8, clusterCap - used);
+			int coreBursts = coreMax > 0 ? Math.clamp(Math.round(2.5F * clusterIntensity), 1, coreMax) : 0;
 			float spread = Math.min(7.5F, power * 0.55F);
 			for (int b = 0; b < coreBursts && used < clusterCap; b++) {
 				double ox = cx + (rand.nextDouble() - 0.5) * spread * 2.0;
@@ -163,7 +164,8 @@ public final class SmartParticleManager {
 			}
 
 			// 2. Signature vanilla billowing POOF & SMOKE shockwave flying radially outward
-			int smokeCount = Mth.clamp(Math.round(10.0F * clusterIntensity), 0, clusterCap - used);
+			int smokeMax = clusterCap - used;
+			int smokeCount = smokeMax > 0 ? Math.clamp(Math.round(10.0F * clusterIntensity), 0, smokeMax) : 0;
 			for (int s = 0; s < smokeCount && used < clusterCap; s++) {
 				double rx = rand.nextDouble() * 2.0 - 1.0;
 				double ry = rand.nextDouble() * 2.0 - 0.85; // slightly upward billowing plume
